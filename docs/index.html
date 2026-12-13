@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WinPad — Windows 11 on iPad with Built-In JIT</title>
+  <meta name="description" content="UTM-based virtual machine app for A16 iPad on iPadOS 27.2 with automatic built-in StikDebug JIT handoff, ready to sideload via AltStore." />
+  <meta property="og:title" content="WinPad — Windows 11 on iPad with Built-In JIT" />
+  <meta property="og:description" content="Run Windows 11 ARM64 on A16 iPad (iPadOS 27.2) with automatic StikDebug JIT handoff and cloud-built IPA releases." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://dokmenkaan-lab.github.io/WinPad/" />
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="ambient ambient-1" aria-hidden="true"></div>
+  <div class="ambient ambient-2" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="#top">
+        <img src="./favicon.svg" alt="" width="28" height="28" />
+        <span>WinPad</span>
+        <span class="badge">iPadOS 27.2 · A16</span>
+      </a>
+      <nav class="nav" aria-label="Primary navigation">
+        <a href="#how-jit-works">Built-In JIT</a>
+        <a href="#setup">Setup Guide</a>
+        <a href="#windows11">Windows 11 Specs</a>
+        <a href="#troubleshooting">Troubleshooting</a>
+        <a class="nav-repo" href="https://github.com/dokmenkaan-lab/WinPad" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <div class="eyebrow">
+            <span class="dot"></span>
+            UTM <code>v5.0.9-2</code> + Auto StikDebug JIT Handoff
+          </div>
+          <h1>Windows 11 on iPad, <span class="gradient-text">built for AltStore.</span></h1>
+          <p class="lead">
+            WinPad packages UTM's QEMU ARM64 emulator with an automatic built-in JIT launcher tailored for the
+            <strong>A16 iPad on iPadOS 27.2</strong>. Compiled automatically on GitHub Actions—no Mac required.
+          </p>
+
+          <div class="cta-row">
+            <a id="primary-download-btn" class="btn btn-primary" href="https://github.com/dokmenkaan-lab/WinPad/releases" target="_blank" rel="noopener">
+              <span class="btn-icon" aria-hidden="true">⬇</span>
+              <span id="primary-download-label">Get WinPad.ipa</span>
+            </a>
+            <a class="btn btn-secondary" href="#setup">
+              Sideload Setup Guide
+            </a>
+            <a class="btn btn-ghost" href="https://github.com/dokmenkaan-lab/WinPad" target="_blank" rel="noopener">
+              View Source
+            </a>
+          </div>
+
+          <div id="release-status-bar" class="release-status" aria-live="polite">
+            Checking latest GitHub release…
+          </div>
+        </div>
+
+        <aside class="hero-card" aria-label="WinPad Architecture Summary">
+          <div class="card-header">
+            <span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="card-title">WinPad Runtime Profile</span>
+          </div>
+          <ul class="spec-list">
+            <li>
+              <span class="spec-k">Target Device</span>
+              <span class="spec-v">iPad (A16) · 6 GB RAM · iPadOS 27.2</span>
+            </li>
+            <li>
+              <span class="spec-k">Engine</span>
+              <span class="spec-v">QEMU TCG JIT (<code>UTM v5.0.9-2</code>)</span>
+            </li>
+            <li>
+              <span class="spec-k">JIT Activation</span>
+              <span class="spec-v">Auto <code>stikjit://enable-jit</code> handoff</span>
+            </li>
+            <li>
+              <span class="spec-k">Windows 11 Stack</span>
+              <span class="spec-v">ARM64 · UEFI · TPM 2.0 · Secure Boot</span>
+            </li>
+            <li>
+              <span class="spec-k">Sideloading</span>
+              <span class="spec-v">Unsigned IPA via AltStore / SideStore</span>
+            </li>
+            <li>
+              <span class="spec-k">Cloud Build</span>
+              <span class="spec-v">GitHub Actions (<code>macos-26</code>, free)</span>
+            </li>
+          </ul>
+          <div class="card-footer-note">
+            Free Apple ID note: uses 2 of your 10 weekly App IDs (main app + QEMU helper extension) and refreshes every 7 days in AltStore.
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- Highlights -->
+    <section class="section">
+      <div class="container cards-3">
+        <article class="feature-card">
+          <div class="icon-pill">⚡</div>
+          <h3>Zero-Tap JIT Handoff</h3>
+          <p>
+            On launch, if JIT is not yet enabled, WinPad automatically invokes
+            <code>stikjit://enable-jit?bundle-id=…</code> so StikDebug attaches and relaunches WinPad with JIT active.
+          </p>
+        </article>
+        <article class="feature-card">
+          <div class="icon-pill">🪟</div>
+          <h3>Windows 11 ARM64 Ready</h3>
+          <p>
+            Includes UTM's Windows 10+ setup wizard with UEFI boot, emulated TPM 2.0, preloaded Secure Boot keys,
+            and VirtIO guest drivers.
+          </p>
+        </article>
+        <article class="feature-card">
+          <div class="icon-pill">☁️</div>
+          <h3>Automated Cloud IPA Builds</h3>
+          <p>
+            GitHub Actions compiles QEMU and packages <code>WinPad.ipa</code> on macOS runners, caching the sysroot
+            and publishing directly to GitHub Releases.
+          </p>
+        </article>
+      </div>
+    </section>
+
+    <!-- Built-in JIT explanation -->
+    <section id="how-jit-works" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <h2>How Built-In JIT Works on iPadOS 27.2</h2>
+          <p>
+            iPadOS only permits JIT memory execution while a debugger is attached—no sideloaded app can grant itself JIT alone.
+            WinPad automates the on-device debugger handoff so you don't have to switch apps manually.
+          </p>
+        </div>
+
+        <div class="flow-grid">
+          <div class="flow-step">
+            <span class="step-num">1</span>
+            <h4>Open WinPad</h4>
+            <p>With <strong>LocalDevVPN</strong> enabled, launch WinPad from your iPad home screen.</p>
+          </div>
+          <div class="flow-step">
+            <span class="step-num">2</span>
+            <h4>Auto JIT Detection</h4>
+            <p><code>winPadRequestBuiltInJIT()</code> detects that JIT is inactive and checks its 90-second anti-loop guard.</p>
+          </div>
+          <div class="flow-step">
+            <span class="step-num">3</span>
+            <h4>StikDebug Handoff</h4>
+            <p>WinPad opens StikDebug with its exact AltStore-assigned bundle ID over the local loopback tunnel.</p>
+          </div>
+          <div class="flow-step">
+            <span class="step-num">4</span>
+            <h4>Relaunch with JIT</h4>
+            <p>StikDebug mounts/attaches under the TXM UTM script and bounces straight back into WinPad with full JIT.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Setup Checklist -->
+    <section id="setup" class="section">
+      <div class="container">
+        <div class="section-head split">
+          <div>
+            <h2>iPad Installation &amp; Setup Checklist</h2>
+            <p>Progress is saved locally in your browser. Follow these steps in order on your A16 iPad.</p>
+          </div>
+          <button id="reset-checklist" class="btn btn-ghost btn-sm" type="button">Reset Checklist</button>
+        </div>
+
+        <div class="checklist-grid">
+          <div class="checklist-panel">
+            <h3>Required Apps</h3>
+            <div class="app-table">
+              <div class="app-row">
+                <div>
+                  <strong>WinPad.ipa</strong>
+                  <span class="muted">From GitHub Releases → Share → AltStore</span>
+                </div>
+                <a class="chip-link" href="https://github.com/dokmenkaan-lab/WinPad/releases" target="_blank" rel="noopener">Releases ↗</a>
+              </div>
+              <div class="app-row">
+                <div>
+                  <strong>StikDebug</strong>
+                  <span class="muted">On-device debugger &amp; TXM JIT enabler (install via AltStore)</span>
+                </div>
+                <a class="chip-link" href="https://stikdebug.xyz" target="_blank" rel="noopener">stikdebug.xyz ↗</a>
+              </div>
+              <div class="app-row">
+                <div>
+                  <strong>LocalDevVPN</strong>
+                  <span class="muted">Free loopback tunnel from the App Store</span>
+                </div>
+                <span class="chip-tag">App Store</span>
+              </div>
+            </div>
+
+            <div class="callout">
+              <strong>Important for A16 / iPadOS 26+:</strong>
+              Because AltStore renames WinPad's bundle identifier (e.g. <code>com.utmapp.UTM.XXXXXXXX</code>),
+              open StikDebug once after installing WinPad and assign the <strong>UTM JIT script</strong> to WinPad by hand.
+            </div>
+          </div>
+
+          <div class="checklist-panel">
+            <h3>Step-by-Step</h3>
+            <ul class="checklist" id="setup-checklist">
+              <li>
+                <label>
+                  <input type="checkbox" data-step="dev-mode" />
+                  <span><strong>1. Enable Developer Mode:</strong> Go to <em>Settings → Privacy &amp; Security → Developer Mode</em>, turn it on, and reboot your iPad.</span>
+                </label>
+              </li>
+              <li>
+                <label>
+                  <input type="checkbox" data-step="pairing" />
+                  <span><strong>2. Create a Pairing File:</strong> On your PC, generate your device pairing file using AltServer, iloader, or <code>idevice_pair</code> and import it into StikDebug.</span>
+                </label>
+              </li>
+              <li>
+                <label>
+                  <input type="checkbox" data-step="install-winpad" />
+                  <span><strong>3. Sideload WinPad.ipa:</strong> In Safari on iPad, download <code>WinPad.ipa</code> from Releases, tap Share → <strong>AltStore</strong>.</span>
+                </label>
+              </li>
+              <li>
+                <label>
+                  <input type="checkbox" data-step="ddi-script" />
+                  <span><strong>4. Mount DDI &amp; Assign Script:</strong> Turn on <strong>LocalDevVPN</strong>, open StikDebug to mount the Developer Disk Image, and assign the UTM JIT script to WinPad.</span>
+                </label>
+              </li>
+              <li>
+                <label>
+                  <input type="checkbox" data-step="launch" />
+                  <span><strong>5. Launch WinPad:</strong> Keep LocalDevVPN on and tap WinPad—it will briefly switch to StikDebug and return with JIT enabled.</span>
+                </label>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Windows 11 Preset -->
+    <section id="windows11" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <h2>Recommended Windows 11 Settings (A16 iPad)</h2>
+          <p>
+            iPadOS does not expose hardware virtualization (Hypervisor.framework), so Windows 11 ARM64 runs via QEMU emulation.
+            Stick to these settings for stability on a 6 GB A16 iPad:
+          </p>
+        </div>
+
+        <div class="preset-grid">
+          <div class="preset-card">
+            <span class="preset-label">Architecture &amp; System</span>
+            <strong class="preset-value">ARM64 (aarch64) · <code>virt</code></strong>
+            <p class="muted">Use Microsoft's official Windows 11 ARM64 ISO or a trimmed Tiny11 ARM64 build.</p>
+          </div>
+          <div class="preset-card">
+            <span class="preset-label">Memory (RAM)</span>
+            <strong class="preset-value">4096 MB (4 GB max)</strong>
+            <p class="muted">The A16 iPad has 6 GB total RAM. Exceeding 4096 MB risks iPadOS jetsam killing the VM.</p>
+          </div>
+          <div class="preset-card">
+            <span class="preset-label">CPU &amp; Storage</span>
+            <strong class="preset-value">4 Cores · 40–64 GB Disk</strong>
+            <p class="muted">Keep UEFI, TPM 2.0, and Secure Boot enabled (default for Windows 10+ in the wizard).</p>
+          </div>
+          <div class="preset-card">
+            <span class="preset-label">Bypass Online Account</span>
+            <div class="copy-row">
+              <code id="bypass-cmd">OOBE\BYPASSNRO</code>
+              <button class="btn btn-secondary btn-xs copy-btn" data-copy="OOBE\BYPASSNRO" type="button">Copy</button>
+            </div>
+            <p class="muted">Press <strong>Shift+F10</strong> at the Windows network prompt, run this command, then install UTM Guest Tools after desktop boot.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Troubleshooting -->
+    <section id="troubleshooting" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2>Troubleshooting &amp; Known Expectations</h2>
+          <p>Quick fixes for common iPadOS JIT and VM setup issues.</p>
+        </div>
+
+        <div class="faq-list">
+          <details open>
+            <summary>"JIT could not be enabled automatically"</summary>
+            <p>
+              WinPad prevents infinite handoff loops if a launch returns without a debugger attached within 90 seconds.
+              Make sure <strong>LocalDevVPN</strong> is turned ON, open <strong>StikDebug</strong> to confirm your pairing file and
+              Developer Disk Image (DDI) are healthy, verify the UTM JIT script is assigned to WinPad, and reopen WinPad.
+            </p>
+          </details>
+          <details>
+            <summary>"WinPad needs StikDebug to enable JIT on this device"</summary>
+            <p>
+              StikDebug isn't installed or iOS blocked the <code>stikjit://</code> URL scheme. Sideload StikDebug via AltStore
+              and import your pairing file.
+            </p>
+          </details>
+          <details>
+            <summary>App crashes immediately when starting the Windows 11 VM</summary>
+            <p>
+              Either the VM RAM allocation is too high for iPadOS (try lowering Memory from <code>4096 MB</code> to
+              <code>3072 MB</code>) or StikDebug's TXM UTM script isn't assigned to WinPad's AltStore bundle ID.
+            </p>
+          </details>
+          <details>
+            <summary>Windows 11 installation feels very slow</summary>
+            <p>
+              Because iPadOS lacks Hypervisor access, every instruction is translated by QEMU TCG JIT. Expect 1–2 hours for
+              initial setup. Keep WinPad in the foreground, plug in your iPad, and disable Windows animations/transparency and indexing after setup.
+            </p>
+          </details>
+          <details>
+            <summary>How to temporarily disable automatic JIT handoff</summary>
+            <p>
+              Set the <code>WinPadAutoJIT</code> boolean key to <code>false</code> in the app's UserDefaults (for example via Shortcuts
+              or a defaults editor). WinPad will fall back to UTM's standard AltJIT / JitStreamer flow.
+            </p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div>
+        <strong>WinPad</strong> · Open-source build wrapper over <a href="https://github.com/utmapp/UTM" target="_blank" rel="noopener">UTM</a> (Apache-2.0) &amp; QEMU (GPL-2.0).
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/dokmenkaan-lab/WinPad" target="_blank" rel="noopener">GitHub Repo</a>
+        <a href="https://github.com/dokmenkaan-lab/WinPad/releases" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/dokmenkaan-lab/WinPad/actions" target="_blank" rel="noopener">Actions</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="./app.js"></script>
+</body>
+</html>

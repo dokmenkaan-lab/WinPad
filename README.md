@@ -1,5 +1,7 @@
 # WinPad: Windows 11 on iPad, with built-in JIT
 
+🌐 **Project Website & Interactive Setup Guide:** https://dokmenkaan-lab.github.io/WinPad/
+
 WinPad is a UTM-based virtual machine app for iPad. It is built for the **A16 iPad on iPadOS 27.2** and installed with **AltStore**.
 
 * **Engine:** UTM `v5.0.9-2` (QEMU, TCG JIT emulator), ARM64 guest support, UEFI, TPM 2.0, Secure Boot keys
@@ -66,6 +68,8 @@ Turn on LocalDevVPN, then open **WinPad**. WinPad jumps to StikDebug, which rela
 ## Layout
 ```
 .github/workflows/build.yml   CI: build QEMU sysroot, patch UTM, build and package WinPad.ipa
+.github/workflows/pages.yml   CI: deploy the docs/ website to GitHub Pages
+docs/                         WinPad project website (https://dokmenkaan-lab.github.io/WinPad/)
 patches/apply_patches.py      WinPad changes (built-in JIT handoff), applied with anchor checks
 ```
 
