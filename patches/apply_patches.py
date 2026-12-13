@@ -109,4 +109,136 @@ extension UTMData {
 ''',
 )
 
+# ---------------------------------------------------------------------------
+# 2. Xcode 26.6 / iPhoneOS26.5 SDK compatibility (macos-26 GitHub runners):
+#    UTM v5.0.9-2 uses three iOS 27 SDK APIs outside its canImport(_version:)
+#    guards. Guard them with the same SwiftUI _version check used elsewhere in
+#    UTM so the iOS 26 SDK falls back to its existing `else` branches.
+# ---------------------------------------------------------------------------
+patch(
+    "Platform/iOS/UTMExternalSceneDelegate.swift",
+    anchor=(
+        "        if #available(iOS 27, *) {\n"
+        "            sceneAccessory {\n"
+        "                ExternalNonInteractiveAccessory {\n"
+        "                    UTMSingleWindowView()\n"
+        "                }\n"
+        "            }\n"
+        "        } else {\n"
+        "            self\n"
+        "        }\n"
+    ),
+    replacement=(
+        "        // WINPAD_PATCHED: guard iOS 27 SDK API when building with Xcode 26.6\n"
+        "        #if canImport(SwiftUI, _version: 8.0.85)\n"
+        "        if #available(iOS 27, *) {\n"
+        "            sceneAccessory {\n"
+        "                ExternalNonInteractiveAccessory {\n"
+        "                    UTMSingleWindowView()\n"
+        "                }\n"
+        "            }\n"
+        "        } else {\n"
+        "            self\n"
+        "        }\n"
+        "        #else\n"
+        "        self\n"
+        "        #endif\n"
+    ),
+)
+
+patch(
+    "Platform/iOS/VMWindowView.swift",
+    anchor=(
+        "        if #available(iOS 27, *) {\n"
+        "            content.dismissalConfirmationDialog(\"This virtual machine is still running.\", shouldPresent: isLastWindowOfRunningVM) {\n"
+        "                Button(\"Stop\", role: .destructive) {\n"
+        "                    session.powerDown()\n"
+        "                }\n"
+        "            } message: {\n"
+        "                Text(\"Closing the window stops the virtual machine. Any unsaved changes will be lost.\")\n"
+        "            }\n"
+        "        } else {\n"
+        "            content\n"
+        "        }\n"
+    ),
+    replacement=(
+        "        // WINPAD_PATCHED: guard iOS 27 SDK API when building with Xcode 26.6\n"
+        "        #if canImport(SwiftUI, _version: 8.0.85)\n"
+        "        if #available(iOS 27, *) {\n"
+        "            content.dismissalConfirmationDialog(\"This virtual machine is still running.\", shouldPresent: isLastWindowOfRunningVM) {\n"
+        "                Button(\"Stop\", role: .destructive) {\n"
+        "                    session.powerDown()\n"
+        "                }\n"
+        "            } message: {\n"
+        "                Text(\"Closing the window stops the virtual machine. Any unsaved changes will be lost.\")\n"
+        "            }\n"
+        "        } else {\n"
+        "            content\n"
+        "        }\n"
+        "        #else\n"
+        "        content\n"
+        "        #endif\n"
+    ),
+)
+
+patch(
+    "Platform/Shared/VMToolbarModifier.swift",
+    anchor=(
+        "        #if os(iOS)\n"
+        "        if #available(iOS 27, *) {\n"
+        "            content.toolbar {\n"
+        "                prioritizedToolbarContent\n"
+        "            }\n"
+        "        } else {\n"
+        "            content.toolbar {\n"
+        "                groupedToolbarContent\n"
+        "            }\n"
+        "        }\n"
+        "        #else\n"
+    ),
+    replacement=(
+        "        #if os(iOS)\n"
+        "        // WINPAD_PATCHED: guard iOS 27 SDK API when building with Xcode 26.6\n"
+        "        #if canImport(SwiftUI, _version: 8.0.85)\n"
+        "        if #available(iOS 27, *) {\n"
+        "            content.toolbar {\n"
+        "                prioritizedToolbarContent\n"
+        "            }\n"
+        "        } else {\n"
+        "            content.toolbar {\n"
+        "                groupedToolbarContent\n"
+        "            }\n"
+        "        }\n"
+        "        #else\n"
+        "        content.toolbar {\n"
+        "            groupedToolbarContent\n"
+        "        }\n"
+        "        #endif\n"
+        "        #else\n"
+    ),
+)
+
+patch(
+    "Platform/Shared/VMToolbarModifier.swift",
+    anchor=(
+        "    #if os(iOS)\n"
+        "    /// Separate items so that a bar too short for all of them drops the least important ones first.\n"
+        "    ///\n"
+        "    /// A vertical bar on the closed iPhone Duo overflows from the bottom, where Run and Stop sit.\n"
+        "    @available(iOS 27, *)\n"
+        "    @ToolbarContentBuilder\n"
+        "    var prioritizedToolbarContent: some ToolbarContent {\n"
+    ),
+    replacement=(
+        "    // WINPAD_PATCHED: guard iOS 27 SDK API when building with Xcode 26.6\n"
+        "    #if os(iOS) && canImport(SwiftUI, _version: 8.0.85)\n"
+        "    /// Separate items so that a bar too short for all of them drops the least important ones first.\n"
+        "    ///\n"
+        "    /// A vertical bar on the closed iPhone Duo overflows from the bottom, where Run and Stop sit.\n"
+        "    @available(iOS 27, *)\n"
+        "    @ToolbarContentBuilder\n"
+        "    var prioritizedToolbarContent: some ToolbarContent {\n"
+    ),
+)
+
 print("WinPad patches applied successfully.")
