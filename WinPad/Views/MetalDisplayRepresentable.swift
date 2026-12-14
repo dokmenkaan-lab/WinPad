@@ -60,11 +60,10 @@ final class WinPadDisplayController: UIViewController, UIKeyInput {
             mtkView.trailingAnchor.constraint(equalTo: view.trailingAnchor)
         ])
 
-        if let r = CSMetalRenderer(metalKitView: mtkView) {
-            r.changeUpscaler(.linear, downscaler: .linear)
-            renderer = r
-            mtkView.delegate = r
-        }
+        let r = CSMetalRenderer(metalKitView: mtkView)
+        r.changeUpscaler(.linear, downscaler: .linear)
+        renderer = r
+        mtkView.delegate = r
 
         setupGestures()
         attachDisplay(oldValue: nil)
@@ -226,7 +225,7 @@ final class WinPadDisplayController: UIViewController, UIKeyInput {
         var handled = false
         for press in presses {
             if let key = press.key, let code = Self.hidToXT(key.keyCode) {
-                input?.sendKey(.press, code: code)
+                input?.send(.press, code: Int32(code))
                 handled = true
             }
         }
@@ -239,7 +238,7 @@ final class WinPadDisplayController: UIViewController, UIKeyInput {
         var handled = false
         for press in presses {
             if let key = press.key, let code = Self.hidToXT(key.keyCode) {
-                input?.sendKey(.release, code: code)
+                input?.send(.release, code: Int32(code))
                 handled = true
             }
         }
@@ -249,17 +248,17 @@ final class WinPadDisplayController: UIViewController, UIKeyInput {
     }
 
     func tapKey(_ scancode: Int) {
-        input?.sendKey(.press, code: scancode)
-        input?.sendKey(.release, code: scancode)
+        input?.send(.press, code: Int32(scancode))
+        input?.send(.release, code: Int32(scancode))
     }
 
     func sendChord(_ scancodes: [Int]) {
         guard let input else { return }
         for code in scancodes {
-            input.sendKey(.press, code: code)
+            input.send(.press, code: Int32(code))
         }
         for code in scancodes.reversed() {
-            input.sendKey(.release, code: code)
+            input.send(.release, code: Int32(code))
         }
     }
 
@@ -267,11 +266,11 @@ final class WinPadDisplayController: UIViewController, UIKeyInput {
         for ch in text {
             guard let (scancode, needsShift) = Self.charToXT(ch) else { continue }
             if needsShift {
-                input?.sendKey(.press, code: 0x2A)
+                input?.send(.press, code: 0x2A)
             }
             tapKey(scancode)
             if needsShift {
-                input?.sendKey(.release, code: 0x2A)
+                input?.send(.release, code: 0x2A)
             }
         }
     }

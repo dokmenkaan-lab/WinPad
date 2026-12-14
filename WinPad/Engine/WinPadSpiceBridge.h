@@ -8,12 +8,12 @@
 NS_ASSUME_NONNULL_BEGIN
 
 @protocol WinPadSpiceDisplayDelegate <NSObject>
-- (void)spiceBridgeDidCreateDisplay:(CSDisplay *)display;
-- (void)spiceBridgeDidDestroyDisplay:(CSDisplay *)display;
-- (void)spiceBridgeDidCreateInput:(CSInput *)input;
-- (void)spiceBridgeDidDestroyInput:(CSInput *)input;
-- (void)spiceBridgeDidChangeDynamicResolution:(BOOL)supported;
-- (void)spiceBridgeDidDisconnect;
+- (void)spiceBridgeDidCreateDisplay:(CSDisplay *)display NS_SWIFT_NAME(spiceBridgeDidCreateDisplay(_:));
+- (void)spiceBridgeDidDestroyDisplay:(CSDisplay *)display NS_SWIFT_NAME(spiceBridgeDidDestroyDisplay(_:));
+- (void)spiceBridgeDidCreateInput:(CSInput *)input NS_SWIFT_NAME(spiceBridgeDidCreateInput(_:));
+- (void)spiceBridgeDidDestroyInput:(CSInput *)input NS_SWIFT_NAME(spiceBridgeDidDestroyInput(_:));
+- (void)spiceBridgeDidChangeDynamicResolution:(BOOL)supported NS_SWIFT_NAME(spiceBridgeDidChangeDynamicResolution(_:));
+- (void)spiceBridgeDidDisconnect NS_SWIFT_NAME(spiceBridgeDidDisconnect());
 @end
 
 /// Connects to QEMU's local SPICE Unix socket, exposes display/input, and bridges QMP.

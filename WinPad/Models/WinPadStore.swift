@@ -85,7 +85,7 @@ final class WinPadStore: ObservableObject {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 
         let disk = diskURL(for: config.id)
-        let sizeMiB = UInt(config.diskSizeGB) * 1024
+        let sizeMiB = config.diskSizeGB * 1024
         guard QEMUGenerateDefaultQcow2File(disk as CFURL, sizeMiB) else {
             throw NSError(domain: "com.winpad.app.vm", code: 1, userInfo: [
                 NSLocalizedDescriptionKey: "Failed to allocate sparse QCOW2 virtual disk."
