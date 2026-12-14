@@ -34,7 +34,7 @@ env:
 jobs:
   build-winpad:
     name: Build & package WinPad.ipa
-    runs-on: ${{ github.event.inputs.runner || env.RUNNER_IMAGE }}
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 360
     steps:
       - name: Select Xcode 26
