@@ -3,6 +3,7 @@ import Foundation
 /// IPC contract passed across `NSExtensionItem.userInfo` between WinPad and WinPadJITHelper.
 enum WinPadJITIPC {
     enum Operation: String {
+        case probeTXM
         case prepare
         case enable
         case resetDDI

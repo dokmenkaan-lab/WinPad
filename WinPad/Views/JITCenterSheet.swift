@@ -4,9 +4,12 @@ import UniformTypeIdentifiers
 struct JITCenterSheet: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var jitManager: WinPadJITManager
+    @EnvironmentObject private var store: WinPadStore
 
     @State private var showPairingImporter = false
+    @State private var showBootLog = false
     @State private var importError: String?
+    private let profile = WinPadDeviceProfile.current
 
     var body: some View {
         NavigationStack {
@@ -30,6 +33,16 @@ struct JITCenterSheet: View {
                         label: "get-task-allow Entitlement",
                         value: jitManager.hasGetTaskAllow ? "Present" : "Missing",
                         ok: jitManager.hasGetTaskAllow
+                    )
+                    statusRow(
+                        label: "Increased Memory Limit",
+                        value: profile.hasIncreasedMemoryLimit ? "Granted" : "Stripped (Free AltStore)",
+                        ok: profile.hasIncreasedMemoryLimit
+                    )
+                    statusRow(
+                        label: "Free Jetsam Headroom",
+                        value: profile.availableMemoryMB > 0 ? "\(profile.availableMemoryMB) MB" : "Unknown",
+                        ok: profile.availableMemoryMB == 0 || profile.availableMemoryMB >= 2200
                     )
                     statusRow(
                         label: "Pairing File (Documents/StikJIT)",
@@ -119,6 +132,11 @@ struct JITCenterSheet: View {
                 Section("Status & Live Transcript") {
                     Text(jitManager.lastStatusMessage)
                         .font(.caption.weight(.medium))
+                    Button {
+                        showBootLog = true
+                    } label: {
+                        Label("Inspect Last QEMU Boot Log", systemImage: "doc.text.magnifyingglass")
+                    }
                     if !jitManager.logs.isEmpty {
                         ScrollView {
                             VStack(alignment: .leading, spacing: 4) {
@@ -166,9 +184,15 @@ struct JITCenterSheet: View {
                     importError = error.localizedDescription
                 }
             }
+            .sheet(isPresented: $showBootLog) {
+                BootLogSheet(logText: store.loadCombinedBootLog())
+            }
             .onAppear {
                 jitManager.refreshStatus()
-                Task { await jitManager.checkLoopbackTunnel() }
+                Task {
+                    await jitManager.probeTXMIfNeeded()
+                    await jitManager.checkLoopbackTunnel()
+                }
             }
         }
     }

@@ -202,40 +202,40 @@
             <tr>
               <td>iPad (A16)</td>
               <td>6 GB</td>
-              <td><strong>4096 MB</strong></td>
-              <td>4096 MB</td>
+              <td><strong>2048 MB</strong> <span class="muted">(3584 w/ paid dev)</span></td>
+              <td>2560 MB <span class="muted">(4096 w/ paid)</span></td>
               <td>4</td>
               <td>64 GB</td>
             </tr>
             <tr>
               <td>iPad Air / Pro (M1–M5)</td>
               <td>8 GB</td>
-              <td><strong>4096 MB</strong></td>
-              <td>5120 MB</td>
+              <td><strong>3072 MB</strong> <span class="muted">(4096 w/ paid dev)</span></td>
+              <td>3584 MB <span class="muted">(5120 w/ paid)</span></td>
               <td>4</td>
               <td>64 GB</td>
             </tr>
             <tr>
               <td>iPad Pro (M1–M5, 1TB/2TB)</td>
               <td>16 GB</td>
-              <td><strong>8192 MB</strong></td>
-              <td>10240 MB</td>
+              <td><strong>6144 MB</strong> <span class="muted">(8192 w/ paid dev)</span></td>
+              <td>8192 MB <span class="muted">(10240 w/ paid)</span></td>
               <td>6</td>
               <td>128 GB</td>
             </tr>
             <tr>
               <td>iPhone 17 / 17 Air</td>
               <td>8 GB</td>
-              <td><strong>4096 MB</strong></td>
-              <td>5120 MB</td>
+              <td><strong>3072 MB</strong> <span class="muted">(4096 w/ paid dev)</span></td>
+              <td>3584 MB <span class="muted">(5120 w/ paid)</span></td>
               <td>4</td>
               <td>64 GB</td>
             </tr>
             <tr>
               <td>iPhone 17 Pro / Pro Max</td>
               <td>12 GB</td>
-              <td><strong>6144 MB</strong></td>
-              <td>7168 MB</td>
+              <td><strong>4096 MB</strong> <span class="muted">(6144 w/ paid dev)</span></td>
+              <td>5120 MB <span class="muted">(7168 w/ paid)</span></td>
               <td>6</td>
               <td>64 GB</td>
             </tr>
@@ -286,9 +286,9 @@
           </p>
         </details>
         <details>
-          <summary>The app closes right after starting Windows 11</summary>
+          <summary>The app closes right before Windows starts</summary>
           <p>
-            Lower VM RAM from <code>4096 MB</code> to <code>3072 MB</code> in PC Settings, or enable <strong>Force Legacy JIT Script</strong> in JIT Center if TXM detection shows Unknown.
+            Update to the latest release (fixes a QEMU logging crash + adds Free Apple ID Jetsam protection), keep VM RAM at <code>2048 MB</code> on 6 GB A16 iPad, and check <strong>JIT Center &rarr; Inspect Last QEMU Boot Log</strong> to see exact diagnostics.
           </p>
         </details>
         <details>

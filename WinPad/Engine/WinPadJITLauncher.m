@@ -1,7 +1,9 @@
 #import "WinPadJITLauncher.h"
+#import <dlfcn.h>
 #import <time.h>
 
 static NSString *const kWinPadJITLauncherErrorDomain = @"com.winpad.app.JITLauncher";
+static NSMutableArray *gLiveExtensions = nil;
 
 typedef NS_ENUM(NSInteger, WinPadJITLauncherError) {
     WinPadJITLauncherErrorUnavailable = 1,
@@ -22,11 +24,18 @@ typedef NS_ENUM(NSInteger, WinPadJITLauncherError) {
 - (void)setRequestCompletionBlock:(void (^)(NSUUID *requestIdentifier,
                                             NSArray *extensionItems))block;
 - (void)setRequestInterruptionBlock:(void (^)(NSUUID *requestIdentifier))block;
+@optional
+- (void)setRequestCancellationBlock:(void (^)(NSUUID *requestIdentifier, NSError *_Nullable error))block;
 @end
 
 @implementation WinPadJITLauncher
 
 + (NSString *)helperBundleIdentifier {
+    NSURL *helperURL = [NSBundle.mainBundle.builtInPlugInsURL URLByAppendingPathComponent:@"WinPadJITHelper.appex"];
+    NSString *bundleID = [NSBundle bundleWithURL:helperURL].bundleIdentifier;
+    if (bundleID.length > 0) {
+        return bundleID;
+    }
     NSString *hostID = NSBundle.mainBundle.bundleIdentifier ?: @"com.winpad.app";
     return [hostID stringByAppendingString:@".JITHelper"];
 }
@@ -43,10 +52,16 @@ typedef NS_ENUM(NSInteger, WinPadJITLauncherError) {
         [lock lock];
         BOOL alreadyDone = finished;
         finished = YES;
+        id<WinPadNSExtensionInstance> extToRelease = liveExtension;
+        liveExtension = nil;
         [lock unlock];
 
         if (!alreadyDone) {
-            liveExtension = nil;
+            if (extToRelease) {
+                @synchronized ([WinPadJITLauncher class]) {
+                    [gLiveExtensions removeObject:extToRelease];
+                }
+            }
             if (timer != nil) {
                 dispatch_source_cancel(timer);
                 timer = nil;
@@ -56,6 +71,10 @@ typedef NS_ENUM(NSInteger, WinPadJITLauncherError) {
     };
 
     Class extClass = NSClassFromString(@"NSExtension");
+    if (extClass == nil) {
+        dlopen("/System/Library/Frameworks/ExtensionFoundation.framework/ExtensionFoundation", RTLD_NOW);
+        extClass = NSClassFromString(@"NSExtension");
+    }
     if (extClass == nil) {
         finish(0, nil, [NSError errorWithDomain:kWinPadJITLauncherErrorDomain
                                            code:WinPadJITLauncherErrorUnavailable
@@ -75,12 +94,27 @@ typedef NS_ENUM(NSInteger, WinPadJITLauncherError) {
         return;
     }
 
+    @synchronized ([WinPadJITLauncher class]) {
+        if (!gLiveExtensions) {
+            gLiveExtensions = [NSMutableArray array];
+        }
+        [gLiveExtensions addObject:extension];
+    }
     liveExtension = extension;
     __block pid_t helperPid = 0;
 
     [extension setRequestCompletionBlock:^(NSUUID *requestIdentifier, NSArray *extensionItems) {
         finish(helperPid, extensionItems, nil);
     }];
+
+    if ([extension respondsToSelector:@selector(setRequestCancellationBlock:)]) {
+        [extension setRequestCancellationBlock:^(NSUUID *requestIdentifier, NSError *cancelError) {
+            NSString *reason = cancelError.localizedDescription ?: @"The JIT helper extension request was cancelled.";
+            finish(helperPid, nil, [NSError errorWithDomain:kWinPadJITLauncherErrorDomain
+                                                       code:WinPadJITLauncherErrorInterrupted
+                                                   userInfo:@{ NSLocalizedDescriptionKey: reason }]);
+        }];
+    }
 
     [extension setRequestInterruptionBlock:^(NSUUID *requestIdentifier) {
         finish(helperPid, nil, [NSError errorWithDomain:kWinPadJITLauncherErrorDomain

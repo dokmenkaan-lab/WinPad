@@ -48,6 +48,8 @@ final class WinPadDisplayController: UIViewController, UIKeyInput {
         view.backgroundColor = .black
 
         mtkView.translatesAutoresizingMaskIntoConstraints = false
+        mtkView.frame = view.bounds
+        mtkView.drawableSize = view.bounds.size
         mtkView.device = MTLCreateSystemDefaultDevice()
         mtkView.framebufferOnly = true
         mtkView.preferredFramesPerSecond = 60
@@ -60,10 +62,12 @@ final class WinPadDisplayController: UIViewController, UIKeyInput {
             mtkView.trailingAnchor.constraint(equalTo: view.trailingAnchor)
         ])
 
-        let r = CSMetalRenderer(metalKitView: mtkView)
-        r.changeUpscaler(.linear, downscaler: .linear)
-        renderer = r
-        mtkView.delegate = r
+        if mtkView.device != nil {
+            let r = CSMetalRenderer(metalKitView: mtkView)
+            r.changeUpscaler(.linear, downscaler: .linear)
+            renderer = r
+            mtkView.delegate = r
+        }
 
         setupGestures()
         attachDisplay(oldValue: nil)

@@ -47,7 +47,7 @@ struct VMSettingsSheet: View {
                                 get: { Double(vm.ramMB) },
                                 set: { vm.ramMB = Int($0) }
                             ),
-                            in: 2048...Double(profile.sliderMaxRAMMB),
+                            in: 2048...Double(max(profile.sliderMaxRAMMB, vm.ramMB)),
                             step: 512
                         )
                         if vm.ramMB > profile.safeMaxRAMMB {

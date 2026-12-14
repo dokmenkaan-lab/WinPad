@@ -142,43 +142,43 @@
   const DEVICE_PROFILES = {
     "ipad-a16": {
       label: "iPad (A16)",
-      ram: "4096 MB",
-      safeMax: "4096 MB",
+      ram: "2048 MB",
+      safeMax: "2560 MB (4096 MB w/ paid dev)",
       cores: "4 cores",
       disk: "64 GB",
-      note: "6 GB total RAM. Keep VM RAM at 4096 MB or lower (3072 MB if Windows crashes during setup)."
+      note: "6 GB total RAM. Free Apple ID AltStore strips high-memory entitlements, so 2048 MB (2560 MB max) prevents iPadOS Jetsam crashes."
     },
     "ipad-m-8": {
       label: "iPad Air / Pro (M1–M5, 8 GB)",
-      ram: "4096 MB",
-      safeMax: "5120 MB",
+      ram: "3072 MB",
+      safeMax: "3584 MB (5120 MB w/ paid dev)",
       cores: "4 cores",
       disk: "64 GB",
-      note: "8 GB unified memory. Faster CPU emulation than A16; still requires Built-In JIT over LocalDevVPN."
+      note: "8 GB unified memory. Use 3072 MB on Free AltStore (4096 MB if signed with increased-memory-limit)."
     },
     "ipad-m-16": {
       label: "iPad Pro (M1–M5, 16 GB)",
-      ram: "8192 MB",
-      safeMax: "10240 MB",
+      ram: "6144 MB",
+      safeMax: "8192 MB (10240 MB w/ paid dev)",
       cores: "6 cores",
       disk: "128 GB",
-      note: "16 GB model gives plenty of headroom for 8192 MB Windows 11 RAM and 6 vCPUs."
+      note: "16 GB model gives plenty of headroom: 6144 MB on Free AltStore, or 8192 MB with increased-memory-limit."
     },
     "iphone-17": {
       label: "iPhone 17 / 17 Air",
-      ram: "4096 MB",
-      safeMax: "5120 MB",
+      ram: "3072 MB",
+      safeMax: "3584 MB (5120 MB w/ paid dev)",
       cores: "4 cores",
       disk: "64 GB",
       note: "Use landscape orientation + Trackpad mode in the console bar for smaller phone screens."
     },
     "iphone-17-pro": {
       label: "iPhone 17 Pro / Pro Max",
-      ram: "6144 MB",
-      safeMax: "7168 MB",
+      ram: "4096 MB",
+      safeMax: "5120 MB (7168 MB w/ paid dev)",
       cores: "6 cores",
       disk: "64 GB",
-      note: "12 GB RAM lets you allocate 6144 MB comfortably. Keep the phone cool/plugged in during Windows Setup."
+      note: "12 GB RAM lets you allocate 4096 MB on Free AltStore (6144 MB with paid entitlement). Keep plugged in during setup."
     }
   };
 

@@ -79,58 +79,62 @@ extern char **environ;
 }
 
 static void *winpad_thread_entry(void *ctx) {
-    WinPadQEMURunner *self = (__bridge_transfer WinPadQEMURunner *)ctx;
-    NSString *progName = (self.kind == WinPadBinaryKindQemuAarch64) ? @"qemu-aarch64-softmmu" : @"swtpm";
-    NSUInteger count = self.arguments.count;
-    const char **argv = calloc(count + 2, sizeof(char *));
-    argv[0] = progName.UTF8String;
-    for (NSUInteger i = 0; i < count; i++) {
-        argv[i + 1] = self.arguments[i].UTF8String;
-    }
-    argv[count + 1] = NULL;
-
-    [self.environment enumerateKeysAndObjectsUsingBlock:^(NSString *key, NSString *val, BOOL *stop) {
-        setenv(key.UTF8String, val.UTF8String, 1);
-    }];
-
-    int ret = 0;
-    if (self.kind == WinPadBinaryKindQemuAarch64) {
-        ret = self->_qemuInit((int)(count + 1), argv, (const char **)environ);
-        if (ret == 0) {
-            self->_qemuMainLoop();
-            self->_qemuCleanup();
+    @autoreleasepool {
+        WinPadQEMURunner *self = (__bridge_transfer WinPadQEMURunner *)ctx;
+        const char *progName = (self.kind == WinPadBinaryKindQemuAarch64) ? "qemu-aarch64-softmmu" : "swtpm";
+        NSUInteger count = self.arguments.count;
+        char **argv = calloc(count + 2, sizeof(char *));
+        if (!argv) {
+            self.exitStatus = -1;
+            dispatch_semaphore_signal(self.doneSemaphore);
+            return NULL;
         }
-    } else {
-        ret = self->_swtpmMain((int)(count + 1), argv, "swtpm", "socket");
-    }
+        argv[0] = strdup(progName);
+        for (NSUInteger i = 0; i < count; i++) {
+            const char *s = self.arguments[i].UTF8String;
+            argv[i + 1] = strdup(s ? s : "");
+        }
+        argv[count + 1] = NULL;
 
-    free(argv);
-    self.exitStatus = ret;
-    dispatch_semaphore_signal(self.doneSemaphore);
-    return NULL;
+        NSString *tmpPath = NSFileManager.defaultManager.temporaryDirectory.path;
+        if (tmpPath.length > 0) {
+            setenv("TMPDIR", tmpPath.UTF8String, 1);
+        }
+        [self.environment enumerateKeysAndObjectsUsingBlock:^(NSString *key, NSString *val, BOOL *stop) {
+            if (key.length > 0 && val != nil) {
+                setenv(key.UTF8String, val.UTF8String, 1);
+            }
+        }];
+
+        int ret = 0;
+        if (self.kind == WinPadBinaryKindQemuAarch64) {
+            ret = self->_qemuInit((int)(count + 1), (const char **)argv, (const char **)environ);
+            if (ret == 0) {
+                self->_qemuMainLoop();
+                self->_qemuCleanup();
+            }
+        } else {
+            ret = self->_swtpmMain((int)(count + 1), (const char **)argv, "swtpm", "socket");
+        }
+
+        for (NSUInteger i = 0; i <= count; i++) {
+            free(argv[i]);
+        }
+        free(argv);
+        self.exitStatus = ret;
+        dispatch_semaphore_signal(self.doneSemaphore);
+        return NULL;
+    }
 }
 
 - (void)setupPipeLogging {
+    // QEMULogging already redirects STDOUT/STDERR in +initialize and closes its write handles;
+    // touching fileHandleForWriting.fileDescriptor on it raises NSFileHandleOperationException.
     if (self.logging) {
-        NSPipe *outPipe = self.logging.standardOutput;
-        NSPipe *errPipe = self.logging.standardError;
-        if (outPipe && errPipe) {
-            dup2(outPipe.fileHandleForWriting.fileDescriptor, STDOUT_FILENO);
-            dup2(errPipe.fileHandleForWriting.fileDescriptor, STDERR_FILENO);
-        }
-    } else {
-        self.stdoutPipe = [NSPipe pipe];
-        self.stderrPipe = [NSPipe pipe];
-        __weak typeof(self) weakSelf = self;
-        self.stderrPipe.fileHandleForReading.readabilityHandler = ^(NSFileHandle *handle) {
-            NSData *data = handle.availableData;
-            if (data.length > 0) {
-                NSString *line = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
-                if (line.length > 0) {
-                    weakSelf.lastErrorLine = line;
-                }
-            }
-        };
+        NSString *joined = [self.arguments componentsJoinedByString:@" "];
+        [self.logging writeLine:[NSString stringWithFormat:@"[WinPad] Launching %@ %@\n",
+                                 self.kind == WinPadBinaryKindQemuAarch64 ? @"qemu-aarch64-softmmu" : @"swtpm",
+                                 joined]];
     }
 }
 
@@ -191,10 +195,11 @@ static void *winpad_thread_entry(void *ctx) {
 
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
         dispatch_semaphore_wait(self.doneSemaphore, DISPATCH_TIME_FOREVER);
+        pthread_join(thread, NULL);
         dlclose(dlctx);
         self.hasExited = YES;
         NSInteger code = (self.fatalExit || self.exitStatus != 0) ? (self.exitStatus != 0 ? self.exitStatus : -1) : 0;
-        NSString *msg = (code != 0) ? (self.lastErrorLine ?: @"Emulator exited unexpectedly.") : nil;
+        NSString *msg = (code != 0) ? (self.lastErrorLine ?: [NSString stringWithFormat:@"Emulator exited unexpectedly (code %ld).", (long)code]) : nil;
         [self.launcherDelegate qemuLauncher:self didExitWithExitCode:code message:msg];
     });
 

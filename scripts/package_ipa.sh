@@ -52,10 +52,6 @@ cat > "$ENT" << 'EOL'
 	<true/>
 	<key>com.apple.developer.kernel.extended-virtual-addressing</key>
 	<true/>
-	<key>dynamic-codesigning</key>
-	<true/>
-	<key>com.apple.private.memorystatus</key>
-	<true/>
 </dict>
 </plist>
 EOL

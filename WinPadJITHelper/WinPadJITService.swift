@@ -36,6 +36,13 @@ final class WinPadJITService: NSObject, NSExtensionRequestHandling {
         }
 
         switch request.operation {
+        case .probeTXM:
+            let txm = StikJIT.isTXMPresent
+            reply.outcome = .succeeded
+            reply.txmPresent = txm
+            reply.detail = txm.map { $0 ? "TXM present (iOS 26/27)." : "TXM not present." } ?? "TXM status unknown."
+            return reply
+
         case .resetDDI:
             do {
                 try StikJIT.resetCachedDDI(at: ddiPaths)
@@ -101,14 +108,9 @@ final class WinPadJITService: NSObject, NSExtensionRequestHandling {
                 reply.detail = "No host PID provided."
                 return reply
             }
+            reply.txmPresent = StikJIT.isTXMPresent
             do {
                 try withTemporaryPairingFile(pairingData) { pairingURL in
-                    let mounted = try StikJIT.isDDIMounted(pairingFile: pairingURL)
-                    reply.ddiMounted = mounted
-                    if !mounted {
-                        appendLog("DDI not mounted yet; preparing device...")
-                    }
-
                     // QEMU v10.0.12-utm raises `brk #0x69` with x0=addr, x1=size -> `.legacy`
                     try StikJIT.enableJIT(
                         targetPID: targetPID,

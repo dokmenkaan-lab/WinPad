@@ -6,6 +6,7 @@ struct DashboardView: View {
 
     @State private var showNewVM = false
     @State private var showJITCenter = false
+    @State private var showBootLog = false
     @State private var editingVM: WinPadVMConfig?
 
     var body: some View {
@@ -16,6 +17,14 @@ struct DashboardView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
                         jitTelemetryHeader
+
+                        if let crashReport = store.lastUnexpectedExitReport {
+                            unexpectedExitBanner(crashReport)
+                        }
+
+                        if let adjustNote = store.runtimeAdjustmentNote {
+                            adjustmentBanner(adjustNote)
+                        }
 
                         if case .preparing(let status) = store.vmState {
                             activeBootBanner(status)
@@ -68,6 +77,10 @@ struct DashboardView: View {
         .sheet(isPresented: $showJITCenter) {
             JITCenterSheet()
                 .environmentObject(jitManager)
+                .environmentObject(store)
+        }
+        .sheet(isPresented: $showBootLog) {
+            BootLogSheet(logText: store.loadCombinedBootLog())
         }
         .sheet(item: $editingVM) { vm in
             VMSettingsSheet(vm: vm)
@@ -200,13 +213,17 @@ struct DashboardView: View {
                 Image(systemName: "xmark.octagon.fill")
                     .foregroundStyle(WinPadTheme.danger)
                     .font(.title3)
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 6) {
                     Text("Boot Failed")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(WinPadTheme.danger)
                     Text(message)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    Button("View Boot Log") {
+                        showBootLog = true
+                    }
+                    .font(.caption.weight(.semibold))
                 }
                 Spacer()
                 Button("Dismiss") {
@@ -215,6 +232,49 @@ struct DashboardView: View {
                 .font(.caption.weight(.semibold))
             }
             .padding(14)
+        }
+    }
+
+    private func unexpectedExitBanner(_ snippet: String) -> some View {
+        GlassPanel {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(WinPadTheme.warning)
+                    .font(.title3)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Previous Session Closed Unexpectedly")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(WinPadTheme.warning)
+                    Text(snippet)
+                        .font(.system(.caption2, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(4)
+                    Button("Open Full Boot Log") {
+                        showBootLog = true
+                    }
+                    .font(.caption.weight(.semibold))
+                }
+                Spacer()
+                Button("Dismiss") {
+                    store.dismissUnexpectedExitReport()
+                }
+                .font(.caption.weight(.semibold))
+            }
+            .padding(14)
+        }
+    }
+
+    private func adjustmentBanner(_ note: String) -> some View {
+        GlassPanel {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "memorychip")
+                    .foregroundStyle(WinPadTheme.accent)
+                Text(note)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+            }
+            .padding(12)
         }
     }
 
@@ -366,6 +426,38 @@ private struct FlowSpecsRow: View {
                 Label("No ISO attached (boots from virtual NVMe disk)", systemImage: "opticaldisc")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+struct BootLogSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let logText: String
+    @State private var copied = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                Text(logText)
+                    .font(.system(.caption2, design: .monospaced))
+                    .foregroundStyle(.primary)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+            }
+            .navigationTitle("WinPad Boot Log")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(copied ? "Copied" : "Copy") {
+                        UIPasteboard.general.string = logText
+                        copied = true
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
             }
         }
     }

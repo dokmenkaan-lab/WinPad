@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 import Network
 import UIKit
 
@@ -41,9 +42,10 @@ final class WinPadJITManager: ObservableObject {
     @Published var forceScript: Bool {
         didSet { UserDefaults.standard.set(forceScript, forKey: Self.forceScriptKey) }
     }
-    @Published private(set) var hasGetTaskAllow: Bool = false
     @Published private(set) var hasPairingFile: Bool = false
+    @Published private(set) var hasGetTaskAllow: Bool = false
     @Published private(set) var isJITCurrentlyActive: Bool = false
+    @Published private(set) var isRunningInLiveContainer: Bool = false
     @Published private(set) var ddiMounted: Bool?
     @Published private(set) var txmPresent: Bool?
     @Published private(set) var tunnelStatus: WinPadTunnelStatus = .unknown
@@ -71,7 +73,14 @@ final class WinPadJITManager: ObservableObject {
     func refreshStatus() {
         hasGetTaskAllow = winpad_has_get_task_allow()
         hasPairingFile = FileManager.default.fileExists(atPath: pairingFileURL.path)
-        isJITCurrentlyActive = winpad_is_cs_debugged() || winpad_is_traced()
+        isRunningInLiveContainer = getenv("LC_HOME_PATH") != nil
+        if winpad_is_traced() {
+            isJITCurrentlyActive = true
+        } else if txmPresent == false && !forceScript {
+            isJITCurrentlyActive = winpad_is_cs_debugged()
+        } else {
+            isJITCurrentlyActive = false
+        }
     }
 
     func appendLog(_ line: String) {
@@ -111,18 +120,70 @@ final class WinPadJITManager: ObservableObject {
 
     func checkLoopbackTunnel() async {
         tunnelStatus = .checking
-        let ok = await Self.probeTCP(host: "10.7.0.1", port: 49152, timeout: 1.5)
-        if ok {
+        async let tcpOK = Self.probeTCP(host: "10.7.0.1", port: 49152, timeout: 1.5)
+        async let bonjourOK = Self.probeRemotePairingBonjour(timeout: 1.5)
+        if await tcpOK || await bonjourOK {
             tunnelStatus = .reachable
-            appendLog("Loopback RSD endpoint 10.7.0.1:49152 reachable.")
+            appendLog("LocalDevVPN / Remote Pairing endpoint reachable.")
         } else {
-            tunnelStatus = .unreachable("10.7.0.1:49152 not responding — turn on LocalDevVPN.")
-            appendLog("Loopback RSD endpoint 10.7.0.1:49152 unreachable (is LocalDevVPN ON?).")
+            tunnelStatus = .unreachable("LocalDevVPN endpoint not detected — turn on LocalDevVPN before booting.")
+            appendLog("Remote Pairing not detected on 10.7.0.1:49152 or Bonjour (is LocalDevVPN ON?).")
+        }
+    }
+
+    private static func probeRemotePairingBonjour(timeout: TimeInterval) async -> Bool {
+        await withCheckedContinuation { continuation in
+            let queue = DispatchQueue(label: "com.winpad.app.bonjourprobe")
+            let params = NWParameters.tcp
+            params.includePeerToPeer = true
+            let browser = NWBrowser(for: .bonjour(type: "_remotepairing._tcp", domain: "local."), using: params)
+            let lock = NSLock()
+            var done = false
+
+            func finish(_ ok: Bool) {
+                lock.lock()
+                defer { lock.unlock() }
+                guard !done else { return }
+                done = true
+                browser.cancel()
+                continuation.resume(returning: ok)
+            }
+
+            browser.browseResultsChangedHandler = { results, _ in
+                if !results.isEmpty {
+                    finish(true)
+                }
+            }
+            browser.stateUpdateHandler = { state in
+                if case .failed = state {
+                    finish(false)
+                }
+            }
+            browser.start(queue: queue)
+            queue.asyncAfter(deadline: .now() + timeout) {
+                finish(false)
+            }
+        }
+    }
+
+    func probeTXMIfNeeded() async {
+        guard txmPresent == nil, !isRunningInLiveContainer else { return }
+        let req = WinPadJITIPC.Request(operation: .probeTXM)
+        if let reply = await invokeHelper(request: req, timeout: 10) {
+            if let txm = reply.txmPresent {
+                txmPresent = txm
+                refreshStatus()
+            }
         }
     }
 
     func prepareDevice() async {
         refreshStatus()
+        guard !isRunningInLiveContainer else {
+            lastStatusMessage = "Built-In JIT is unavailable inside LiveContainer. Switch JIT Method to External StikDebug."
+            appendLog(lastStatusMessage)
+            return
+        }
         guard hasGetTaskAllow else {
             lastStatusMessage = "Missing get-task-allow entitlement. Reinstall via AltStore."
             appendLog(lastStatusMessage)
@@ -174,14 +235,18 @@ final class WinPadJITManager: ObservableObject {
         }
     }
 
-    /// Ensures debugger is attached (`P_TRACED == true`) right before `qemu_init` allocates TCG buffers.
-    ///
-    /// Returns `true` when JIT is ready (or intentionally skipped if user chose interpreter mode).
+    @MainActor
+    private final class HelperRunState {
+        var reply: WinPadJITIPC.Reply?
+        var finished: Bool = false
+    }
+
+    /// Ensures debugger / JIT state is ready right before `qemu_init` allocates TCG buffers.
     func acquireJITBeforeQEMUBoot(onProgress: @escaping (String) -> Void) async throws {
         refreshStatus()
 
         if isJITCurrentlyActive {
-            appendLog("JIT already active (CS_DEBUGGED/P_TRACED).")
+            appendLog("JIT already active for this boot.")
             return
         }
 
@@ -191,6 +256,7 @@ final class WinPadJITManager: ObservableObject {
             return
 
         case .stikDebug:
+            await probeTXMIfNeeded()
             guard let bundleId = Bundle.main.bundleIdentifier else {
                 throw NSError(domain: "com.winpad.app.jit", code: 2, userInfo: [
                     NSLocalizedDescriptionKey: "Missing bundle identifier."
@@ -199,11 +265,14 @@ final class WinPadJITManager: ObservableObject {
             var comps = URLComponents()
             comps.scheme = "stikdebug"
             comps.host = "enable-jit"
-            comps.queryItems = [
+            var items = [
                 URLQueryItem(name: "bundle-id", value: bundleId),
-                URLQueryItem(name: "pid", value: String(getpid())),
-                URLQueryItem(name: "script-name", value: "legacy.js")
+                URLQueryItem(name: "pid", value: String(getpid()))
             ]
+            if txmPresent != false || forceScript {
+                items.append(URLQueryItem(name: "script-name", value: "legacy.js"))
+            }
+            comps.queryItems = items
             guard let url = comps.url else { return }
             onProgress("Opening StikDebug to attach JIT...")
             let opened = await UIApplication.shared.open(url)
@@ -212,10 +281,22 @@ final class WinPadJITManager: ObservableObject {
                     NSLocalizedDescriptionKey: "Could not open StikDebug. Switch JIT Method to Built-In WinPad JIT or install StikDebug."
                 ])
             }
-            // Wait up to 20s for StikDebug to attach
-            let deadline = Date().addingTimeInterval(20)
+            let expectsScript = (txmPresent != false || forceScript)
+            let deadline = Date().addingTimeInterval(25)
             while Date() < deadline {
-                if winpad_is_traced() || winpad_is_cs_debugged() {
+                if winpad_is_traced() {
+                    if !expectsScript {
+                        // Allow quick attach+detach without script to finish cleanly before QEMU starts.
+                        try await Task.sleep(nanoseconds: 250_000_000)
+                        if !winpad_is_traced() && winpad_is_cs_debugged() {
+                            refreshStatus()
+                            return
+                        }
+                    } else {
+                        refreshStatus()
+                        return
+                    }
+                } else if !expectsScript && winpad_is_cs_debugged() {
                     refreshStatus()
                     return
                 }
@@ -226,6 +307,11 @@ final class WinPadJITManager: ObservableObject {
             ])
 
         case .builtIn:
+            guard !isRunningInLiveContainer else {
+                throw NSError(domain: "com.winpad.app.jit", code: 9, userInfo: [
+                    NSLocalizedDescriptionKey: "Built-In WinPad JIT cannot run inside LiveContainer. Switch JIT Method to External StikDebug in JIT Center."
+                ])
+            }
             guard hasGetTaskAllow else {
                 throw NSError(domain: "com.winpad.app.jit", code: 5, userInfo: [
                     NSLocalizedDescriptionKey: "WinPad lacks get-task-allow. Sideload with AltStore so debugging is permitted."
@@ -237,12 +323,17 @@ final class WinPadJITManager: ObservableObject {
                 ])
             }
 
-            onProgress("Attaching Built-In JIT Engine...")
-            appendLog("Launching WinPadJITHelper for PID \(getpid())...")
+            onProgress("Detecting device TXM & attaching Built-In JIT...")
+            await probeTXMIfNeeded()
+            refreshStatus()
+            if isJITCurrentlyActive {
+                appendLog("JIT already active (non-TXM CS_DEBUGGED).")
+                return
+            }
 
-            var helperReply: WinPadJITIPC.Reply?
-            var helperFinished = false
+            appendLog("Launching WinPadJITHelper for PID \(getpid()) (txm=\(txmPresent.map { String($0) } ?? "unknown"), force=\(forceScript))...")
 
+            let helperState = HelperRunState()
             let req = WinPadJITIPC.Request(
                 operation: .enable,
                 pairingData: pairingData,
@@ -250,40 +341,64 @@ final class WinPadJITManager: ObservableObject {
                 forceScript: forceScript
             )
 
-            // Launch helper out-of-process; it blocks until QEMU hits `brk #0x69` and detaches.
-            Task.detached { [weak self] in
+            Task { @MainActor [weak self] in
                 guard let self else { return }
                 let reply = await self.invokeHelper(request: req, timeout: 150)
-                await MainActor.run {
-                    helperReply = reply
-                    helperFinished = true
-                    if let reply {
-                        reply.transcript.forEach { self.appendLog($0) }
-                        self.lastStatusMessage = reply.detail
-                        if let ddi = reply.ddiMounted { self.ddiMounted = ddi }
-                        if let txm = reply.txmPresent { self.txmPresent = txm }
-                    }
+                helperState.reply = reply
+                helperState.finished = true
+                if let reply {
+                    reply.transcript.forEach { self.appendLog($0) }
+                    self.lastStatusMessage = reply.detail
+                    if let ddi = reply.ddiMounted { self.ddiMounted = ddi }
+                    if let txm = reply.txmPresent { self.txmPresent = txm }
+                    self.refreshStatus()
                 }
             }
 
-            // Wait up to 45s (allows first-time DDI download/mount) for P_TRACED or CS_DEBUGGED
-            let deadline = Date().addingTimeInterval(45)
+            let expectsScriptWait = (txmPresent == true) || forceScript
+            let deadline = Date().addingTimeInterval(60)
             while Date() < deadline {
-                if winpad_is_traced() || winpad_is_cs_debugged() {
-                    refreshStatus()
-                    appendLog("Debugger attached — starting QEMU with JIT blessing.")
-                    return
-                }
-                if helperFinished {
-                    if let reply = helperReply, reply.outcome == .succeeded {
+                if helperState.finished {
+                    if let reply = helperState.reply, reply.outcome == .succeeded {
                         refreshStatus()
+                        if !winpad_is_traced() && !winpad_is_cs_debugged() {
+                            throw NSError(domain: "com.winpad.app.jit", code: 10, userInfo: [
+                                NSLocalizedDescriptionKey: "JIT helper returned success, but neither P_TRACED nor CS_DEBUGGED is active."
+                            ])
+                        }
+                        appendLog("Built-In JIT attached/detached cleanly — booting QEMU.")
                         return
                     }
-                    let msg = helperReply?.detail ?? "Built-In JIT helper exited before attaching. Check LocalDevVPN and pairing file."
+                    let msg = helperState.reply?.detail ?? "Built-In JIT helper exited before attaching. Check LocalDevVPN and pairing file."
                     throw NSError(domain: "com.winpad.app.jit", code: 7, userInfo: [
                         NSLocalizedDescriptionKey: msg
                     ])
                 }
+
+                if expectsScriptWait && winpad_is_traced() {
+                    // Wait briefly to be certain helper isn't immediately detaching in non-script mode.
+                    try await Task.sleep(nanoseconds: 150_000_000)
+                    if helperState.finished {
+                        continue
+                    }
+                    if winpad_is_traced() {
+                        refreshStatus()
+                        appendLog("Debugger attached — starting QEMU for brk #0x69 blessing.")
+                        return
+                    }
+                } else if !expectsScriptWait && txmPresent == nil && winpad_is_traced() {
+                    // Unknown TXM: wait 350ms to distinguish quick detach (non-TXM) from legacy.js waiting for brk #0x69.
+                    try await Task.sleep(nanoseconds: 350_000_000)
+                    if helperState.finished {
+                        continue
+                    }
+                    if winpad_is_traced() {
+                        refreshStatus()
+                        appendLog("Debugger holding attach — starting QEMU for brk #0x69 blessing.")
+                        return
+                    }
+                }
+
                 try await Task.sleep(nanoseconds: 50_000_000)
             }
 
