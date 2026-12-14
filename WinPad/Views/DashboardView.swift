@@ -1,0 +1,372 @@
+import SwiftUI
+
+struct DashboardView: View {
+    @EnvironmentObject private var jitManager: WinPadJITManager
+    @EnvironmentObject private var store: WinPadStore
+
+    @State private var showNewVM = false
+    @State private var showJITCenter = false
+    @State private var editingVM: WinPadVMConfig?
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                backgroundBackdrop
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        jitTelemetryHeader
+
+                        if case .preparing(let status) = store.vmState {
+                            activeBootBanner(status)
+                        } else if case .error(let msg) = store.vmState {
+                            errorBanner(msg)
+                        }
+
+                        if store.vms.isEmpty {
+                            emptyHeroCard
+                        } else {
+                            vmDeckGrid
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 16)
+                }
+            }
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    HStack(spacing: 10) {
+                        WinPadLogoMark(size: 30)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("WinPad")
+                                .font(.headline.weight(.bold))
+                            Text("Windows 11 Workstation")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button {
+                        showJITCenter = true
+                    } label: {
+                        Label("JIT Engine", systemImage: "bolt.shield.fill")
+                    }
+                    Button {
+                        showNewVM = true
+                    } label: {
+                        Label("New PC", systemImage: "plus.rectangle.fill")
+                    }
+                }
+            }
+        }
+        .sheet(isPresented: $showNewVM) {
+            NewVMStudioView()
+                .environmentObject(store)
+        }
+        .sheet(isPresented: $showJITCenter) {
+            JITCenterSheet()
+                .environmentObject(jitManager)
+        }
+        .sheet(item: $editingVM) { vm in
+            VMSettingsSheet(vm: vm)
+                .environmentObject(store)
+        }
+        .fullScreenCover(isPresented: $store.showWorkspace) {
+            ConsoleWorkspaceView()
+                .environmentObject(store)
+                .environmentObject(jitManager)
+        }
+        .onAppear {
+            jitManager.refreshStatus()
+        }
+    }
+
+    private var backgroundBackdrop: some View {
+        ZStack {
+            WinPadTheme.bgPrimary.ignoresSafeArea()
+            Circle()
+                .fill(WinPadTheme.fluentBlue.opacity(0.18))
+                .frame(width: 440, height: 440)
+                .blur(radius: 110)
+                .offset(x: -160, y: -220)
+            Circle()
+                .fill(WinPadTheme.accent.opacity(0.12))
+                .frame(width: 420, height: 420)
+                .blur(radius: 120)
+                .offset(x: 180, y: 240)
+        }
+    }
+
+    private var jitTelemetryHeader: some View {
+        GlassPanel {
+            HStack(spacing: 14) {
+                Image(systemName: jitIcon)
+                    .font(.title2)
+                    .foregroundStyle(jitColor)
+                    .frame(width: 44, height: 44)
+                    .background(jitColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 8) {
+                        Text(jitTitle)
+                            .font(.subheadline.weight(.semibold))
+                        if jitManager.isJITCurrentlyActive {
+                            StatusPill(icon: "checkmark.seal.fill", text: "JIT Active", color: WinPadTheme.success)
+                        }
+                    }
+                    Text(jitSubtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+
+                Spacer()
+
+                Button {
+                    showJITCenter = true
+                } label: {
+                    Text(jitManager.hasPairingFile ? "JIT Center" : "Setup JIT")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(WinPadTheme.accent.opacity(0.18), in: Capsule())
+                        .overlay(Capsule().strokeBorder(WinPadTheme.accent.opacity(0.45), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(14)
+        }
+    }
+
+    private var jitIcon: String {
+        if jitManager.isJITCurrentlyActive { return "bolt.fill" }
+        if !jitManager.hasGetTaskAllow { return "exclamationmark.triangle.fill" }
+        if jitManager.method == .builtIn && !jitManager.hasPairingFile { return "key.fill" }
+        return "bolt.shield.fill"
+    }
+
+    private var jitColor: Color {
+        if jitManager.isJITCurrentlyActive { return WinPadTheme.success }
+        if !jitManager.hasGetTaskAllow || (jitManager.method == .builtIn && !jitManager.hasPairingFile) {
+            return WinPadTheme.warning
+        }
+        return WinPadTheme.accent
+    }
+
+    private var jitTitle: String {
+        switch jitManager.method {
+        case .builtIn: return "Built-In JIT Engine (StikJIT)"
+        case .stikDebug: return "External StikDebug Fallback"
+        case .none: return "Interpreter Mode (No JIT)"
+        }
+    }
+
+    private var jitSubtitle: String {
+        if jitManager.isJITCurrentlyActive {
+            return "Debugger attached/blessed. Ready to boot Windows 11 at full TCG JIT speed."
+        }
+        if !jitManager.hasGetTaskAllow {
+            return "Missing get-task-allow entitlement. Sideload via AltStore so debugging is allowed."
+        }
+        if jitManager.method == .builtIn && !jitManager.hasPairingFile {
+            return "Import your pairing file once in JIT Center, turn on LocalDevVPN, and boot directly inside WinPad."
+        }
+        return "Automatic on-boot JIT attach armed. Keep LocalDevVPN turned ON before tapping Boot."
+    }
+
+    private func activeBootBanner(_ message: String) -> some View {
+        GlassPanel {
+            HStack(spacing: 12) {
+                ProgressView()
+                    .tint(WinPadTheme.accent)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Starting Windows 11 Session")
+                        .font(.subheadline.weight(.semibold))
+                    Text(message)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            .padding(14)
+        }
+    }
+
+    private func errorBanner(_ message: String) -> some View {
+        GlassPanel {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "xmark.octagon.fill")
+                    .foregroundStyle(WinPadTheme.danger)
+                    .font(.title3)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Boot Failed")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(WinPadTheme.danger)
+                    Text(message)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Dismiss") {
+                    store.vmState = .stopped
+                }
+                .font(.caption.weight(.semibold))
+            }
+            .padding(14)
+        }
+    }
+
+    private var emptyHeroCard: some View {
+        GlassPanel(cornerRadius: 24) {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(spacing: 14) {
+                    WinPadLogoMark(size: 52)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Create Your Windows 11 iPad PC")
+                            .font(.title2.weight(.bold))
+                        Text("Tuned for A16 iPad · ARM64 UEFI · TPM 2.0 · Secure Boot")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Text("WinPad preconfigures NVMe storage, UEFI firmware, software TPM 2.0, and safe 4 GB memory limits so Windows 11 ARM64 installs cleanly without third-party driver disks.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+
+                HStack(spacing: 12) {
+                    Button {
+                        showNewVM = true
+                    } label: {
+                        Label("New Windows 11 PC", systemImage: "plus.circle.fill")
+                            .font(.headline)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 12)
+                            .background(
+                                LinearGradient(
+                                    colors: [WinPadTheme.accent, WinPadTheme.fluentBlue],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                ),
+                                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            )
+                            .foregroundStyle(.white)
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        showJITCenter = true
+                    } label: {
+                        Label("Configure Built-In JIT", systemImage: "bolt.shield")
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
+                            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(24)
+        }
+    }
+
+    private var vmDeckGrid: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 16)], spacing: 16) {
+            ForEach(store.vms) { vm in
+                vmCard(vm)
+            }
+        }
+    }
+
+    private func vmCard(_ vm: WinPadVMConfig) -> some View {
+        GlassPanel(cornerRadius: 20) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .top) {
+                    HStack(spacing: 12) {
+                        WinPadLogoMark(size: 40)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(vm.name)
+                                .font(.headline.weight(.bold))
+                            Text("ARM64 · \(vm.ramMB) MB · \(vm.cpuCores) vCPU")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer()
+                    Button {
+                        editingVM = vm
+                    } label: {
+                        Image(systemName: "slider.horizontal.3")
+                            .padding(8)
+                            .background(Color.white.opacity(0.07), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                FlowSpecsRow(vm: vm, diskUsed: store.diskUsedDescription(for: vm.id))
+
+                HStack(spacing: 10) {
+                    Button {
+                        Task {
+                            await store.boot(config: vm, jitManager: jitManager)
+                        }
+                    } label: {
+                        HStack {
+                            Image(systemName: "play.fill")
+                            Text("Boot Windows 11")
+                                .fontWeight(.semibold)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 11)
+                        .background(
+                            LinearGradient(
+                                colors: [WinPadTheme.accent, WinPadTheme.fluentBlue],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            ),
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        )
+                        .foregroundStyle(.white)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(store.vmState.isBusy || store.vmState == .running)
+                }
+            }
+            .padding(16)
+        }
+    }
+}
+
+private struct FlowSpecsRow: View {
+    let vm: WinPadVMConfig
+    let diskUsed: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                StatusPill(
+                    icon: vm.tpmEnabled ? "lock.shield.fill" : "lock.slash",
+                    text: vm.tpmEnabled ? "TPM 2.0" : "No TPM",
+                    color: vm.tpmEnabled ? WinPadTheme.success : .secondary
+                )
+                StatusPill(
+                    icon: "internaldrive.fill",
+                    text: "\(diskUsed) / \(vm.diskSizeGB) GB",
+                    color: WinPadTheme.accent
+                )
+            }
+            if let iso = vm.isoFileName {
+                Label("ISO: \(iso)", systemImage: "opticaldisc.fill")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            } else {
+                Label("No ISO attached (boots from virtual NVMe disk)", systemImage: "opticaldisc")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}

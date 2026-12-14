@@ -1,6 +1,8 @@
 .DS_Store
 utm/
+Vendor/
+WinPad.xcodeproj/
+WinPad.xcarchive/
 _test/
-UTM-main/
 *.zip
 *.ipa

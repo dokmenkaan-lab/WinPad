@@ -1,11 +1,9 @@
 name: Build WinPad (iOS)
 
-# Builds WinPad = UTM (QEMU TCG + JIT) + built-in StikDebug JIT handoff,
-# packaged as an unsigned IPA ready for AltStore / SideStore.
-#
-# First run: ~2-4 h (QEMU + deps are compiled and cached).
-# Later runs: ~30-45 min (sysroot restored from cache).
-# Keep this repository PUBLIC: macOS runners are free only for public repos.
+# Builds WinPad from scratch:
+# - Original SwiftUI app & Windows 11 ARM64 Workstation UI (WinPad.xcodeproj via XcodeGen)
+# - Built-in StikJIT engine inside WinPadJITHelper.appex
+# - Powered by QEMU ARM64, SPICE, and swtpm 2.0 from the cached sysroot
 
 on:
   workflow_dispatch:
@@ -22,23 +20,19 @@ permissions:
   contents: write
 
 env:
-  UTM_REF: v5.0.9-2          # tested upstream UTM tag the patches apply to
+  UTM_REF: v5.0.9-2
+  STIKJIT_REF: 2.0.1
   RUNNER_IMAGE: macos-26
   APP_NAME: WinPad
 
 jobs:
   build-sysroot:
-    name: Build QEMU sysroot (iOS arm64)
+    name: Prepare QEMU sysroot (iOS arm64)
     runs-on: macos-26
     timeout-minutes: 360
     steps:
       - name: Checkout WinPad
         uses: actions/checkout@v4
-
-      - name: Fetch UTM ${{ env.UTM_REF }}
-        run: |
-          git clone --depth 1 --branch "$UTM_REF" --recurse-submodules --shallow-submodules \
-            https://github.com/utmapp/UTM.git utm
 
       - name: Restore sysroot cache
         id: cache
@@ -47,7 +41,13 @@ jobs:
           path: utm/sysroot-ios-arm64
           key: sysroot-ios-arm64-${{ env.UTM_REF }}
 
-      - name: Install build requirements
+      - name: Fetch UTM ${{ env.UTM_REF }} (only on cache miss)
+        if: steps.cache.outputs.cache-hit != 'true' || github.event.inputs.rebuild_sysroot == 'true'
+        run: |
+          git clone --depth 1 --branch "$UTM_REF" --recurse-submodules --shallow-submodules \
+            https://github.com/utmapp/UTM.git utm
+
+      - name: Install sysroot build requirements
         if: steps.cache.outputs.cache-hit != 'true' || github.event.inputs.rebuild_sysroot == 'true'
         run: |
           echo "/usr/local/opt/bison/bin:/opt/homebrew/opt/bison/bin" >> $GITHUB_PATH
@@ -78,11 +78,6 @@ jobs:
       - name: Checkout WinPad
         uses: actions/checkout@v4
 
-      - name: Fetch UTM ${{ env.UTM_REF }}
-        run: |
-          git clone --depth 1 --branch "$UTM_REF" --recurse-submodules --shallow-submodules \
-            https://github.com/utmapp/UTM.git utm
-
       - name: Restore sysroot
         uses: actions/cache/restore@v4
         with:
@@ -90,40 +85,49 @@ jobs:
           key: sysroot-ios-arm64-${{ env.UTM_REF }}
           fail-on-cache-miss: true
 
-      - name: Apply WinPad patches (built-in JIT)
-        run: python3 patches/apply_patches.py utm
-
-      - name: Build app
-        working-directory: utm
-        run: ./scripts/build_utm.sh -k iphoneos -s iOS -a arm64 -o UTM
-
-      - name: Rebrand display name
-        working-directory: utm
+      - name: Stage ARM64 QEMU/SPICE/SWTPM sysroot
         run: |
-          APP="UTM.xcarchive/Products/Applications/UTM.app"
-          /usr/libexec/PlistBuddy -c "Delete :CFBundleDisplayName" "$APP/Info.plist" 2>/dev/null || true
-          /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string $APP_NAME" "$APP/Info.plist"
+          chmod +x scripts/stage_sysroot.sh scripts/package_ipa.sh
+          ./scripts/stage_sysroot.sh utm/sysroot-ios-arm64
 
-      - name: Package IPA (fakesigned, JIT entitlements)
-        working-directory: utm
+      - name: Fetch and patch StikJIT ${{ env.STIKJIT_REF }}
         run: |
-          brew install ldid
-          mkdir -p out
-          ./scripts/package.sh ipa UTM.xcarchive out
-          mv out/UTM.ipa "../$APP_NAME.ipa"
+          git clone --depth 1 --branch "$STIKJIT_REF" \
+            https://github.com/StikDebug/StikJIT.git Vendor/StikJIT-src
+          python3 scripts/patch_stikjit.py Vendor/StikJIT-src
+
+      - name: Install XcodeGen & ldid
+        run: brew install xcodegen ldid
+
+      - name: Generate WinPad.xcodeproj
+        run: xcodegen generate
+
+      - name: Archive WinPad (iOS arm64)
+        run: |
+          xcodebuild archive \
+            -project WinPad.xcodeproj \
+            -scheme WinPad \
+            -destination 'generic/platform=iOS' \
+            -archivePath WinPad.xcarchive \
+            -configuration Release \
+            -skipPackagePluginValidation \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Package IPA (fakesigned with JIT entitlements)
+        run: ./scripts/package_ipa.sh WinPad.xcarchive WinPad.ipa
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.APP_NAME }}-ipa
-          path: ${{ env.APP_NAME }}.ipa
+          name: WinPad-ipa
+          path: WinPad.ipa
 
-      - name: Publish release (direct download on iPad)
+      - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('build-{0}', github.run_number) }}
-          name: WinPad build ${{ github.run_number }} (UTM ${{ env.UTM_REF }})
-          files: ${{ env.APP_NAME }}.ipa
+          name: WinPad v1.0.0 (build ${{ github.run_number }})
+          files: WinPad.ipa
           body: |
-            Install: open this page on your iPad -> download WinPad.ipa -> Share -> AltStore.
-            Then follow README: StikDebug + LocalDevVPN for built-in JIT.
+            WinPad (built from scratch in SwiftUI with Built-In StikJIT + QEMU ARM64).
+            Install on iPad: open in Safari -> download WinPad.ipa -> Share -> AltStore.

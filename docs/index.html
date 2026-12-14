@@ -40,12 +40,13 @@
         <div class="hero-copy">
           <div class="eyebrow">
             <span class="dot"></span>
-            UTM <code>v5.0.9-2</code> + Auto StikDebug JIT Handoff
+            Built From Scratch · SwiftUI + Embedded StikJIT + QEMU ARM64
           </div>
-          <h1>Windows 11 on iPad, <span class="gradient-text">built for AltStore.</span></h1>
+          <h1>Windows 11 on iPad, <span class="gradient-text">built from scratch.</span></h1>
           <p class="lead">
-            WinPad packages UTM's QEMU ARM64 emulator with an automatic built-in JIT launcher tailored for the
-            <strong>A16 iPad on iPadOS 27.2</strong>. Compiled automatically on GitHub Actions—no Mac required.
+            WinPad is a completely original SwiftUI virtual workstation for the <strong>A16 iPad on iPadOS 27.2</strong>.
+            It embeds <code>StikJIT</code> inside its own helper extension for true built-in JIT—plus a custom Metal console,
+            one-tap Windows macros, and cloud-built IPAs for AltStore.
           </p>
 
           <div class="cta-row">
@@ -78,11 +79,11 @@
             </li>
             <li>
               <span class="spec-k">Engine</span>
-              <span class="spec-v">QEMU TCG JIT (<code>UTM v5.0.9-2</code>)</span>
+              <span class="spec-v">QEMU ARM64 + SPICE Metal + swtpm 2.0</span>
             </li>
             <li>
               <span class="spec-k">JIT Activation</span>
-              <span class="spec-v">Auto <code>stikjit://enable-jit</code> handoff</span>
+              <span class="spec-v">Embedded <code>WinPadJITHelper</code> (<code>StikJIT</code>)</span>
             </li>
             <li>
               <span class="spec-k">Windows 11 Stack</span>
@@ -109,18 +110,18 @@
       <div class="container cards-3">
         <article class="feature-card">
           <div class="icon-pill">⚡</div>
-          <h3>Zero-Tap JIT Handoff</h3>
+          <h3>True Built-In StikJIT</h3>
           <p>
-            On launch, if JIT is not yet enabled, WinPad automatically invokes
-            <code>stikjit://enable-jit?bundle-id=…</code> so StikDebug attaches and relaunches WinPad with JIT active.
+            Embeds <code>StikJIT</code> in an out-of-process helper extension directly inside WinPad. Import your pairing file
+            once, keep LocalDevVPN on, and boot without needing external StikDebug.
           </p>
         </article>
         <article class="feature-card">
           <div class="icon-pill">🪟</div>
-          <h3>Windows 11 ARM64 Ready</h3>
+          <h3>Original Windows 11 Studio</h3>
           <p>
-            Includes UTM's Windows 10+ setup wizard with UEFI boot, emulated TPM 2.0, preloaded Secure Boot keys,
-            and VirtIO guest drivers.
+            Custom SwiftUI Command Deck, A16 6 GB memory safety slider, NVMe + USB 3.0 out-of-box Windows Setup support,
+            TPM 2.0, UEFI Secure Boot, and one-tap <code>OOBE\BYPASSNRO</code> macro.
           </p>
         </article>
         <article class="feature-card">
@@ -138,33 +139,33 @@
     <section id="how-jit-works" class="section section-alt">
       <div class="container">
         <div class="section-head">
-          <h2>How Built-In JIT Works on iPadOS 27.2</h2>
+          <h2>How Built-In JIT Works Inside WinPad</h2>
           <p>
-            iPadOS only permits JIT memory execution while a debugger is attached—no sideloaded app can grant itself JIT alone.
-            WinPad automates the on-device debugger handoff so you don't have to switch apps manually.
+            iPadOS forbids a process from attaching a debugger to itself (QEMU's <code>brk #0x69</code> trap freezes all host threads).
+            WinPad solves this cleanly with its own internal <code>WinPadJITHelper</code> extension:
           </p>
         </div>
 
         <div class="flow-grid">
           <div class="flow-step">
             <span class="step-num">1</span>
-            <h4>Open WinPad</h4>
-            <p>With <strong>LocalDevVPN</strong> enabled, launch WinPad from your iPad home screen.</p>
+            <h4>Import Pairing File</h4>
+            <p>Import your <code>.mobiledevicepairing</code> file once in WinPad's <strong>JIT Center</strong> and turn on <strong>LocalDevVPN</strong>.</p>
           </div>
           <div class="flow-step">
             <span class="step-num">2</span>
-            <h4>Auto JIT Detection</h4>
-            <p><code>winPadRequestBuiltInJIT()</code> detects that JIT is inactive and checks its 90-second anti-loop guard.</p>
+            <h4>Launch Helper Extension</h4>
+            <p>When you tap <strong>Boot Windows 11</strong>, WinPad starts <code>WinPadJITHelper.appex</code> in a second process.</p>
           </div>
           <div class="flow-step">
             <span class="step-num">3</span>
-            <h4>StikDebug Handoff</h4>
-            <p>WinPad opens StikDebug with its exact AltStore-assigned bundle ID over the local loopback tunnel.</p>
+            <h4>Attach &amp; Bless QEMU</h4>
+            <p><code>StikJIT</code> attaches over the loopback tunnel, waits for QEMU's <code>brk #0x69</code>, and blesses the 64-bit JIT pages under TXM.</p>
           </div>
           <div class="flow-step">
             <span class="step-num">4</span>
-            <h4>Relaunch with JIT</h4>
-            <p>StikDebug mounts/attaches under the TXM UTM script and bounces straight back into WinPad with full JIT.</p>
+            <h4>Windows 11 Boots</h4>
+            <p>The helper detaches cleanly and WinPad opens its full-screen Metal console—all without leaving the app.</p>
           </div>
         </div>
       </div>
@@ -188,16 +189,9 @@
               <div class="app-row">
                 <div>
                   <strong>WinPad.ipa</strong>
-                  <span class="muted">From GitHub Releases → Share → AltStore</span>
+                  <span class="muted">From GitHub Releases → Share → AltStore (includes Built-In JIT)</span>
                 </div>
                 <a class="chip-link" href="https://github.com/dokmenkaan-lab/WinPad/releases" target="_blank" rel="noopener">Releases ↗</a>
-              </div>
-              <div class="app-row">
-                <div>
-                  <strong>StikDebug</strong>
-                  <span class="muted">On-device debugger &amp; TXM JIT enabler (install via AltStore)</span>
-                </div>
-                <a class="chip-link" href="https://stikdebug.xyz" target="_blank" rel="noopener">stikdebug.xyz ↗</a>
               </div>
               <div class="app-row">
                 <div>
@@ -206,12 +200,19 @@
                 </div>
                 <span class="chip-tag">App Store</span>
               </div>
+              <div class="app-row">
+                <div>
+                  <strong>StikDebug (Optional Fallback)</strong>
+                  <span class="muted">Not needed when using Built-In WinPad JIT; selectable in JIT Center</span>
+                </div>
+                <a class="chip-link" href="https://stikdebug.xyz" target="_blank" rel="noopener">stikdebug.xyz ↗</a>
+              </div>
             </div>
 
             <div class="callout">
-              <strong>Important for A16 / iPadOS 26+:</strong>
-              Because AltStore renames WinPad's bundle identifier (e.g. <code>com.utmapp.UTM.XXXXXXXX</code>),
-              open StikDebug once after installing WinPad and assign the <strong>UTM JIT script</strong> to WinPad by hand.
+              <strong>No External Debugger Required:</strong>
+              WinPad embeds <code>StikJIT</code> inside its own <code>WinPadJITHelper.appex</code> extension.
+              Import your pairing file once in WinPad's <strong>JIT Center</strong> and leave <strong>LocalDevVPN</strong> ON.
             </div>
           </div>
 
@@ -227,7 +228,7 @@
               <li>
                 <label>
                   <input type="checkbox" data-step="pairing" />
-                  <span><strong>2. Create a Pairing File:</strong> On your PC, generate your device pairing file using AltServer, iloader, or <code>idevice_pair</code> and import it into StikDebug.</span>
+                  <span><strong>2. Create a Pairing File:</strong> On your PC, generate your device pairing file using <code>iloader</code> or <code>idevice_pair</code>.</span>
                 </label>
               </li>
               <li>
@@ -239,13 +240,13 @@
               <li>
                 <label>
                   <input type="checkbox" data-step="ddi-script" />
-                  <span><strong>4. Mount DDI &amp; Assign Script:</strong> Turn on <strong>LocalDevVPN</strong>, open StikDebug to mount the Developer Disk Image, and assign the UTM JIT script to WinPad.</span>
+                  <span><strong>4. Import Pairing &amp; Prepare DDI:</strong> Open <strong>WinPad → JIT Center</strong>, import your pairing file, turn on <strong>LocalDevVPN</strong>, and tap <strong>Prepare Device</strong>.</span>
                 </label>
               </li>
               <li>
                 <label>
                   <input type="checkbox" data-step="launch" />
-                  <span><strong>5. Launch WinPad:</strong> Keep LocalDevVPN on and tap WinPad—it will briefly switch to StikDebug and return with JIT enabled.</span>
+                  <span><strong>5. Create &amp; Boot Windows 11:</strong> Tap <strong>+ New PC</strong>, pick your Windows 11 ARM64 ISO, and tap <strong>Boot Windows 11</strong>.</span>
                 </label>
               </li>
             </ul>
@@ -303,39 +304,38 @@
 
         <div class="faq-list">
           <details open>
-            <summary>"JIT could not be enabled automatically"</summary>
+            <summary>"Timed out waiting for Built-In JIT attach"</summary>
             <p>
-              WinPad prevents infinite handoff loops if a launch returns without a debugger attached within 90 seconds.
-              Make sure <strong>LocalDevVPN</strong> is turned ON, open <strong>StikDebug</strong> to confirm your pairing file and
-              Developer Disk Image (DDI) are healthy, verify the UTM JIT script is assigned to WinPad, and reopen WinPad.
+              Make sure <strong>LocalDevVPN</strong> is switched ON and open <strong>WinPad → JIT Center → Prepare Device &amp; Mount DDI</strong>
+              once before booting. Check the live transcript inside JIT Center for exact tunnel or pairing messages.
             </p>
           </details>
           <details>
-            <summary>"WinPad needs StikDebug to enable JIT on this device"</summary>
+            <summary>"WinPad lacks get-task-allow"</summary>
             <p>
-              StikDebug isn't installed or iOS blocked the <code>stikjit://</code> URL scheme. Sideload StikDebug via AltStore
-              and import your pairing file.
+              Your sideload tool stripped the debugging entitlement. Reinstall <code>WinPad.ipa</code> via AltStore or SideStore.
             </p>
           </details>
           <details>
             <summary>App crashes immediately when starting the Windows 11 VM</summary>
             <p>
-              Either the VM RAM allocation is too high for iPadOS (try lowering Memory from <code>4096 MB</code> to
-              <code>3072 MB</code>) or StikDebug's TXM UTM script isn't assigned to WinPad's AltStore bundle ID.
+              Try lowering RAM from <code>4096 MB</code> to <code>3072 MB</code> in PC Settings, or toggle <strong>Force Legacy JIT Script</strong>
+              inside JIT Center if TXM detection returned Unknown.
             </p>
           </details>
           <details>
             <summary>Windows 11 installation feels very slow</summary>
             <p>
               Because iPadOS lacks Hypervisor access, every instruction is translated by QEMU TCG JIT. Expect 1–2 hours for
-              initial setup. Keep WinPad in the foreground, plug in your iPad, and disable Windows animations/transparency and indexing after setup.
+              initial setup. Keep WinPad in the foreground, plug in your iPad, and use <strong>Win Keys → Type OOBE\BYPASSNRO</strong>
+              when prompted for internet setup.
             </p>
           </details>
           <details>
-            <summary>How to temporarily disable automatic JIT handoff</summary>
+            <summary>Can I switch to external StikDebug or Interpreter mode?</summary>
             <p>
-              Set the <code>WinPadAutoJIT</code> boolean key to <code>false</code> in the app's UserDefaults (for example via Shortcuts
-              or a defaults editor). WinPad will fall back to UTM's standard AltJIT / JitStreamer flow.
+              Yes—open <strong>JIT Center</strong> from the top bar and pick between <em>Built-In WinPad JIT</em>,
+              <em>External StikDebug App</em>, or <em>Interpreter Only</em>.
             </p>
           </details>
         </div>
@@ -346,7 +346,7 @@
   <footer class="footer">
     <div class="container footer-inner">
       <div>
-        <strong>WinPad</strong> · Open-source build wrapper over <a href="https://github.com/utmapp/UTM" target="_blank" rel="noopener">UTM</a> (Apache-2.0) &amp; QEMU (GPL-2.0).
+        <strong>WinPad</strong> · Built from scratch in SwiftUI using <a href="https://github.com/StikDebug/StikJIT" target="_blank" rel="noopener">StikJIT</a> (MPL-2.0), <a href="https://github.com/utmapp/CocoaSpice" target="_blank" rel="noopener">CocoaSpice</a>, and QEMU (GPL-2.0).
       </div>
       <div class="footer-links">
         <a href="https://github.com/dokmenkaan-lab/WinPad" target="_blank" rel="noopener">GitHub Repo</a>

@@ -1,0 +1,164 @@
+name: WinPad
+options:
+  bundleIdPrefix: com.winpad
+  deploymentTarget:
+    iOS: "17.4"
+  createIntermediateGroups: true
+
+packages:
+  QEMUKit:
+    url: https://github.com/utmapp/QEMUKit.git
+    branch: main
+  CocoaSpice:
+    url: https://github.com/utmapp/CocoaSpice.git
+    branch: main
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CLANG_CXX_LIBRARY: "libc++"
+    CODE_SIGNING_ALLOWED: NO
+    CODE_SIGN_IDENTITY: ""
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    SUPPORTED_PLATFORMS: iphoneos
+    ARCHS: arm64
+    ONLY_ACTIVE_ARCH: YES
+    HEADER_SEARCH_PATHS:
+      - "$(inherited)"
+      - "$(SRCROOT)/Vendor/Sysroot/include"
+      - "$(SRCROOT)/Vendor/Sysroot/include/glib-2.0"
+      - "$(SRCROOT)/Vendor/Sysroot/lib/glib-2.0/include"
+      - "$(SRCROOT)/Vendor/Sysroot/include/gstreamer-1.0"
+      - "$(SRCROOT)/Vendor/Sysroot/include/spice-client-glib-2.0"
+      - "$(SRCROOT)/Vendor/Sysroot/include/spice-1"
+    FRAMEWORK_SEARCH_PATHS:
+      - "$(inherited)"
+      - "$(SRCROOT)/Vendor/Sysroot/Frameworks"
+    LIBRARY_SEARCH_PATHS:
+      - "$(inherited)"
+      - "$(SRCROOT)/Vendor/Sysroot/lib"
+      - "$(SRCROOT)/Vendor/Sysroot/lib/gstreamer-1.0"
+
+targets:
+  StikJIT:
+    type: framework
+    platform: iOS
+    deploymentTarget: "17.4"
+    sources:
+      - path: Vendor/StikJIT-src/Sources
+      - path: Vendor/StikJIT-src/Scripts
+        buildPhase: resources
+    dependencies:
+      - sdk: JavaScriptCore.framework
+      - sdk: Network.framework
+      - sdk: Security.framework
+      - sdk: CFNetwork.framework
+      - sdk: SystemConfiguration.framework
+      - sdk: IOKit.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.winpad.app.StikJIT
+        PRODUCT_NAME: StikJIT
+        GENERATE_INFOPLIST_FILE: YES
+        DEFINES_MODULE: YES
+        BUILD_LIBRARY_FOR_DISTRIBUTION: YES
+        SKIP_INSTALL: NO
+        SWIFT_INCLUDE_PATHS: "$(SRCROOT)/Vendor/StikJIT-src/idevice $(SRCROOT)/Vendor/StikJIT-src/iokit"
+        HEADER_SEARCH_PATHS: "$(SRCROOT)/Vendor/StikJIT-src/idevice $(SRCROOT)/Vendor/StikJIT-src/iokit"
+        LIBRARY_SEARCH_PATHS: "$(SRCROOT)/Vendor/StikJIT-src/idevice"
+        OTHER_LDFLAGS: "$(inherited) -Wl,-hidden-lidevice_ffi"
+        DEAD_CODE_STRIPPING: YES
+
+  WinPadJITHelper:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.4"
+    sources:
+      - path: WinPadJITHelper
+      - path: Shared
+    dependencies:
+      - target: StikJIT
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.winpad.app.JITHelper
+        PRODUCT_NAME: WinPadJITHelper
+        INFOPLIST_FILE: WinPadJITHelper/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        APPLICATION_EXTENSION_API_ONLY: YES
+        LD_RUNPATH_SEARCH_PATHS:
+          - "$(inherited)"
+          - "@executable_path/Frameworks"
+          - "@loader_path/Frameworks"
+
+  WinPad:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.4"
+    sources:
+      - path: WinPad
+        excludes:
+          - "Resources/**"
+          - "Info.plist"
+      - path: Shared
+      - path: WinPad/Resources
+        buildPhase: resources
+      - path: Vendor/Sysroot/qemu
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - package: QEMUKit
+        product: QEMUKit
+      - package: CocoaSpice
+        product: CocoaSpiceNoUsb
+      - target: WinPadJITHelper
+        embed: true
+      - sdk: Metal.framework
+      - sdk: MetalKit.framework
+      - sdk: AVFAudio.framework
+      - sdk: Security.framework
+      - sdk: Network.framework
+      - sdk: SystemConfiguration.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.winpad.app
+        PRODUCT_NAME: WinPad
+        INFOPLIST_FILE: WinPad/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        SWIFT_OBJC_BRIDGING_HEADER: WinPad/Engine/WinPad-Bridging-Header.h
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_DEBUG_DYLIB: NO
+        LD_RUNPATH_SEARCH_PATHS:
+          - "$(inherited)"
+          - "@executable_path/Frameworks"
+          - "@loader_path/Frameworks"
+        OTHER_LDFLAGS: >-
+          $(inherited)
+          -lgstautodetect -lgstaudiotestsrc -lgstvideoconvert -lgstaudioconvert
+          -lgstvideoscale -lgstvolume -lgstcoreelements -lgstvideorate -lgstjpeg
+          -lgstaudioresample -lgstplayback -lgstadder -lgstaudiorate
+          -lgstvideofilter -lgstapp -lgstgio -lgsttypefindfunctions
+          -lgstvideotestsrc -lgstosxaudio
+          -framework glib-2.0.0 -framework gobject-2.0.0 -framework gio-2.0.0
+          -framework gmodule-2.0.0 -framework gthread-2.0.0 -framework intl.8
+          -framework iconv.2 -framework ffi.8 -framework gstreamer-1.0.0
+          -framework gstapp-1.0.0 -framework gstaudio-1.0.0 -framework gstbase-1.0.0
+          -framework gstcontroller-1.0.0 -framework gstfft-1.0.0 -framework gstnet-1.0.0
+          -framework gstpbutils-1.0.0 -framework gstriff-1.0.0 -framework gstrtp-1.0.0
+          -framework gstrtsp-1.0.0 -framework gstsdp-1.0.0 -framework gsttag-1.0.0
+          -framework gstvideo-1.0.0 -framework gstallocators-1.0.0 -framework gstcheck-1.0.0
+          -framework json-glib-1.0.0 -framework soup-3.0.0 -framework phodav-3.0.0
+          -framework spice-client-glib-2.0.8 -framework spice-server.1 -framework pixman-1.0
+          -framework opus.0 -framework jpeg.62 -framework png16.16 -framework ssl.1.1
+          -framework crypto.1.1 -framework gcrypt.20 -framework gpg-error.0
+          -framework slirp.0 -framework zstd.1
+
+schemes:
+  WinPad:
+    build:
+      targets:
+        WinPad: all
+    archive:
+      config: Release
