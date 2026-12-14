@@ -118,11 +118,33 @@ final class WinPadJITManager: ObservableObject {
         appendLog("Imported pairing file (\(data.count) bytes).")
     }
 
+    private final class ProbeGate: @unchecked Sendable {
+        private let lock = NSLock()
+        private var finished = false
+        private let onFinish: (Bool) -> Void
+
+        init(_ onFinish: @escaping (Bool) -> Void) {
+            self.onFinish = onFinish
+        }
+
+        func resolve(_ ok: Bool) {
+            lock.lock()
+            guard !finished else {
+                lock.unlock()
+                return
+            }
+            finished = true
+            lock.unlock()
+            onFinish(ok)
+        }
+    }
+
     func checkLoopbackTunnel() async {
         tunnelStatus = .checking
         async let tcpOK = Self.probeTCP(host: "10.7.0.1", port: 49152, timeout: 1.5)
         async let bonjourOK = Self.probeRemotePairingBonjour(timeout: 1.5)
-        if await tcpOK || await bonjourOK {
+        let (tcpReachable, bonjourReachable) = await (tcpOK, bonjourOK)
+        if tcpReachable || bonjourReachable {
             tunnelStatus = .reachable
             appendLog("LocalDevVPN / Remote Pairing endpoint reachable.")
         } else {
@@ -137,31 +159,24 @@ final class WinPadJITManager: ObservableObject {
             let params = NWParameters.tcp
             params.includePeerToPeer = true
             let browser = NWBrowser(for: .bonjour(type: "_remotepairing._tcp", domain: "local."), using: params)
-            let lock = NSLock()
-            var done = false
-
-            func finish(_ ok: Bool) {
-                lock.lock()
-                defer { lock.unlock() }
-                guard !done else { return }
-                done = true
+            let gate = ProbeGate { ok in
                 browser.cancel()
                 continuation.resume(returning: ok)
             }
 
             browser.browseResultsChangedHandler = { results, _ in
                 if !results.isEmpty {
-                    finish(true)
+                    gate.resolve(true)
                 }
             }
             browser.stateUpdateHandler = { state in
                 if case .failed = state {
-                    finish(false)
+                    gate.resolve(false)
                 }
             }
             browser.start(queue: queue)
             queue.asyncAfter(deadline: .now() + timeout) {
-                finish(false)
+                gate.resolve(false)
             }
         }
     }
@@ -440,14 +455,7 @@ final class WinPadJITManager: ObservableObject {
                 return
             }
             let conn = NWConnection(host: nwHost, port: nwPort, using: .tcp)
-            var done = false
-            let lock = NSLock()
-
-            func finish(_ ok: Bool) {
-                lock.lock()
-                defer { lock.unlock() }
-                guard !done else { return }
-                done = true
+            let gate = ProbeGate { ok in
                 conn.cancel()
                 continuation.resume(returning: ok)
             }
@@ -455,16 +463,16 @@ final class WinPadJITManager: ObservableObject {
             conn.stateUpdateHandler = { state in
                 switch state {
                 case .ready:
-                    finish(true)
+                    gate.resolve(true)
                 case .failed, .cancelled:
-                    finish(false)
+                    gate.resolve(false)
                 default:
                     break
                 }
             }
             conn.start(queue: queue)
             queue.asyncAfter(deadline: .now() + timeout) {
-                finish(false)
+                gate.resolve(false)
             }
         }
     }
