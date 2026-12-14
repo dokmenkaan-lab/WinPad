@@ -1,9 +1,11 @@
 name: Build WinPad (iOS)
 
-# Builds WinPad from scratch:
-# - Original SwiftUI app & Windows 11 ARM64 Workstation UI (WinPad.xcodeproj via XcodeGen)
-# - Built-in StikJIT engine inside WinPadJITHelper.appex
-# - Powered by QEMU ARM64, SPICE, and swtpm 2.0 from the cached sysroot
+# Builds WinPad from scratch in a single macos-26 job so GitHub only has
+# to allocate one macOS ARM64 runner per build:
+# - Restores cached QEMU/SPICE/SWTPM sysroot (or builds it on cache miss)
+# - Fetches & patches StikJIT 2.0.1 for 64-bit JIT addresses
+# - Generates WinPad.xcodeproj via XcodeGen and archives WinPad + WinPadJITHelper
+# - Packages & fakesigns WinPad.ipa for AltStore and publishes to Releases
 
 on:
   workflow_dispatch:
@@ -26,8 +28,8 @@ env:
   APP_NAME: WinPad
 
 jobs:
-  build-sysroot:
-    name: Prepare QEMU sysroot (iOS arm64)
+  build-winpad:
+    name: Build & package WinPad.ipa
     runs-on: macos-26
     timeout-minutes: 360
     steps:
@@ -68,22 +70,6 @@ jobs:
         with:
           path: utm/sysroot-ios-arm64
           key: sysroot-ios-arm64-${{ env.UTM_REF }}
-
-  build-app:
-    name: Build & package WinPad.ipa
-    runs-on: macos-26
-    needs: build-sysroot
-    timeout-minutes: 120
-    steps:
-      - name: Checkout WinPad
-        uses: actions/checkout@v4
-
-      - name: Restore sysroot
-        uses: actions/cache/restore@v4
-        with:
-          path: utm/sysroot-ios-arm64
-          key: sysroot-ios-arm64-${{ env.UTM_REF }}
-          fail-on-cache-miss: true
 
       - name: Stage ARM64 QEMU/SPICE/SWTPM sysroot
         run: |
