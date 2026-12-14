@@ -18,13 +18,16 @@ struct WinPadVMConfig: Codable, Identifiable, Equatable {
     var createdAt: Date
     var lastBootedAt: Date?
 
-    static func defaultWindows11(name: String = "Windows 11 ARM64") -> WinPadVMConfig {
+    static func defaultWindows11(
+        name: String = "Windows 11 ARM64",
+        profile: WinPadDeviceProfile = .current
+    ) -> WinPadVMConfig {
         WinPadVMConfig(
             id: UUID(),
             name: name,
-            ramMB: 4096,
-            cpuCores: 4,
-            diskSizeGB: 64,
+            ramMB: profile.recommendedRAMMB,
+            cpuCores: profile.recommendedCores,
+            diskSizeGB: profile.recommendedDiskGB,
             tpmEnabled: true,
             secureBootEnabled: true,
             audioEnabled: true,

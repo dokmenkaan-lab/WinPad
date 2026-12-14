@@ -232,7 +232,7 @@ struct DashboardView: View {
                     }
                 }
 
-                Text("WinPad preconfigures NVMe storage, UEFI firmware, software TPM 2.0, and safe 4 GB memory limits so Windows 11 ARM64 installs cleanly without third-party driver disks.")
+                Text("WinPad detects your device (\(WinPadDeviceProfile.current.displayName)) and recommends \(WinPadDeviceProfile.current.recommendedRAMMB) MB RAM with \(WinPadDeviceProfile.current.recommendedCores) cores, NVMe storage, UEFI firmware, and TPM 2.0.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
 

@@ -139,7 +139,85 @@
     });
   }
 
+  const DEVICE_PROFILES = {
+    "ipad-a16": {
+      label: "iPad (A16)",
+      ram: "4096 MB",
+      safeMax: "4096 MB",
+      cores: "4 cores",
+      disk: "64 GB",
+      note: "6 GB total RAM. Keep VM RAM at 4096 MB or lower (3072 MB if Windows crashes during setup)."
+    },
+    "ipad-m-8": {
+      label: "iPad Air / Pro (M1–M5, 8 GB)",
+      ram: "4096 MB",
+      safeMax: "5120 MB",
+      cores: "4 cores",
+      disk: "64 GB",
+      note: "8 GB unified memory. Faster CPU emulation than A16; still requires Built-In JIT over LocalDevVPN."
+    },
+    "ipad-m-16": {
+      label: "iPad Pro (M1–M5, 16 GB)",
+      ram: "8192 MB",
+      safeMax: "10240 MB",
+      cores: "6 cores",
+      disk: "128 GB",
+      note: "16 GB model gives plenty of headroom for 8192 MB Windows 11 RAM and 6 vCPUs."
+    },
+    "iphone-17": {
+      label: "iPhone 17 / 17 Air",
+      ram: "4096 MB",
+      safeMax: "5120 MB",
+      cores: "4 cores",
+      disk: "64 GB",
+      note: "Use landscape orientation + Trackpad mode in the console bar for smaller phone screens."
+    },
+    "iphone-17-pro": {
+      label: "iPhone 17 Pro / Pro Max",
+      ram: "6144 MB",
+      safeMax: "7168 MB",
+      cores: "6 cores",
+      disk: "64 GB",
+      note: "12 GB RAM lets you allocate 6144 MB comfortably. Keep the phone cool/plugged in during Windows Setup."
+    }
+  };
+
+  function initDeviceSelector() {
+    const select = document.getElementById("device-select");
+    const recBox = document.getElementById("device-recommendation");
+    const devLabel = document.getElementById("checklist-device-label");
+    const step5 = document.getElementById("checklist-step-5");
+    if (!select || !recBox) return;
+
+    const savedDevice = localStorage.getItem("winpad_selected_device");
+    if (savedDevice && DEVICE_PROFILES[savedDevice]) {
+      select.value = savedDevice;
+    }
+
+    function render() {
+      const profile = DEVICE_PROFILES[select.value] || DEVICE_PROFILES["ipad-a16"];
+      recBox.innerHTML =
+        `<strong>Recommended for ${profile.label}:</strong> ` +
+        `<code>${profile.ram}</code> RAM (safe max <code>${profile.safeMax}</code>) · ` +
+        `<code>${profile.cores}</code> · <code>${profile.disk}</code> disk. ` +
+        `<span class="muted">${profile.note}</span>`;
+      if (devLabel) devLabel.textContent = profile.label;
+      if (step5) {
+        step5.innerHTML =
+          `<strong>5. Create &amp; boot Windows 11:</strong> Tap <strong>New PC</strong> — WinPad auto-recommends ` +
+          `<code>${profile.ram}</code> RAM and <code>${profile.cores}</code> for ${profile.label}. Pick your ARM64 ISO and tap <strong>Boot Windows 11</strong>.`;
+      }
+      try {
+        localStorage.setItem("winpad_selected_device", select.value);
+      } catch {}
+    }
+
+    select.addEventListener("change", render);
+    render();
+  }
+
   loadLatestRelease();
   initChecklist();
   initCopyButtons();
+  initDeviceSelector();
 })();

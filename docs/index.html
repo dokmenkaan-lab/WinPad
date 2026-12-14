@@ -31,18 +31,17 @@
 
   <main id="top" class="container">
     <section class="intro">
-      <h1>Windows 11 on iPad, with built-in JIT.</h1>
+      <h1>Windows 11 on iPad &amp; iPhone, with built-in JIT.</h1>
       <p class="subtitle">
-        WinPad is a custom SwiftUI virtual machine app for the <strong>A16 iPad on iPadOS 27.2</strong>.
-        It pairs QEMU ARM64, SPICE graphics, and software TPM 2.0 with an embedded <code>StikJIT</code> helper
-        so you can sideload via AltStore and enable JIT inside the app itself.
+        WinPad is a custom SwiftUI virtual machine app for <strong>iPad (A16, M1–M5)</strong> and <strong>iPhone (including iPhone 17 series)</strong> on iOS/iPadOS 17.4–27.2.
+        It automatically detects your device's RAM and recommends safe Windows 11 ARM64 VM settings, with an embedded <code>StikJIT</code> helper for AltStore sideloading.
       </p>
 
       <div class="actions">
         <a id="primary-download-btn" class="btn btn-primary" href="https://github.com/dokmenkaan-lab/WinPad/releases" target="_blank" rel="noopener">
           <span id="primary-download-label">Download WinPad.ipa</span>
         </a>
-        <a class="btn btn-secondary" href="#setup">Read Setup Guide</a>
+        <a class="btn btn-secondary" href="#setup">Device Setup Checklist</a>
         <a class="btn btn-secondary" href="https://github.com/dokmenkaan-lab/WinPad" target="_blank" rel="noopener">Source Code</a>
       </div>
 
@@ -54,8 +53,12 @@
         <table>
           <tbody>
             <tr>
-              <th>Target Hardware</th>
-              <td>iPad (A16, 6 GB RAM) running iPadOS 27.2</td>
+              <th>Supported Devices</th>
+              <td>iPad (A16), iPad Air/Pro (M1, M2, M3, M4, M5), iPhone 17 / 17 Air / 17 Pro / Pro Max (iOS 17.4+)</td>
+            </tr>
+            <tr>
+              <th>Auto-Tuning</th>
+              <td>Detects physical RAM &amp; CPU cores on launch and recommends safe Windows 11 limits</td>
             </tr>
             <tr>
               <th>Emulation Engine</th>
@@ -63,7 +66,7 @@
             </tr>
             <tr>
               <th>Built-In JIT</th>
-              <td>Embedded <code>StikJIT</code> inside <code>WinPadJITHelper.appex</code> (requires pairing file + LocalDevVPN)</td>
+              <td>Embedded <code>StikJIT</code> inside <code>WinPadJITHelper.appex</code> (pairing file + LocalDevVPN)</td>
             </tr>
             <tr>
               <th>Installation</th>
@@ -77,18 +80,31 @@
     <section id="setup" class="block">
       <div class="block-head">
         <div>
-          <h2>Setup Checklist</h2>
-          <p class="muted">Your progress stays saved in this browser.</p>
+          <h2>Device Setup Checklist</h2>
+          <p class="muted">Pick your iPad or iPhone model to see tailored settings and checklist notes. Progress is saved locally.</p>
         </div>
         <button id="reset-checklist" class="link-button" type="button">Reset</button>
       </div>
+
+      <div class="device-bar">
+        <label for="device-select"><strong>Your device:</strong></label>
+        <select id="device-select" class="device-select">
+          <option value="ipad-a16">iPad (A16) — 6 GB RAM</option>
+          <option value="ipad-m-8">iPad Air / Pro (M1–M5) — 8 GB RAM</option>
+          <option value="ipad-m-16">iPad Pro (M1–M5, 1TB/2TB) — 16 GB RAM</option>
+          <option value="iphone-17">iPhone 17 / 17 Air — 8 GB RAM</option>
+          <option value="iphone-17-pro">iPhone 17 Pro / Pro Max — 12 GB RAM</option>
+        </select>
+      </div>
+
+      <div id="device-recommendation" class="rec-strip"></div>
 
       <div class="two-col">
         <div class="panel">
           <h3>What you need</h3>
           <ul class="plain-list">
             <li>
-              <strong>WinPad.ipa</strong> — Download from <a href="https://github.com/dokmenkaan-lab/WinPad/releases" target="_blank" rel="noopener">GitHub Releases</a> in Safari on your iPad and share it to <strong>AltStore</strong>.
+              <strong>WinPad.ipa</strong> — Download from <a href="https://github.com/dokmenkaan-lab/WinPad/releases" target="_blank" rel="noopener">GitHub Releases</a> in Safari and share to <strong>AltStore</strong>.
             </li>
             <li>
               <strong>LocalDevVPN</strong> — Free loopback app from the App Store (keeps the local developer tunnel reachable on-device).
@@ -103,18 +119,18 @@
         </div>
 
         <div class="panel">
-          <h3>Steps on your iPad</h3>
+          <h3>Steps on <span id="checklist-device-label">your device</span></h3>
           <ul class="checklist" id="setup-checklist">
             <li>
               <label>
                 <input type="checkbox" data-step="dev-mode" />
-                <span><strong>1. Turn on Developer Mode:</strong> Open <em>Settings &rarr; Privacy &amp; Security &rarr; Developer Mode</em>, switch it on, and restart the iPad.</span>
+                <span><strong>1. Turn on Developer Mode:</strong> Open <em>Settings &rarr; Privacy &amp; Security &rarr; Developer Mode</em>, switch it on, and restart.</span>
               </label>
             </li>
             <li>
               <label>
                 <input type="checkbox" data-step="pairing" />
-                <span><strong>2. Create a pairing file:</strong> Connect the iPad to your PC once and export a <code>.mobiledevicepairing</code> file using <code>iloader</code> or <code>idevice_pair</code>.</span>
+                <span><strong>2. Create a pairing file:</strong> Connect to your PC once and export a <code>.mobiledevicepairing</code> file using <code>iloader</code> or <code>idevice_pair</code>.</span>
               </label>
             </li>
             <li>
@@ -132,7 +148,7 @@
             <li>
               <label>
                 <input type="checkbox" data-step="launch" />
-                <span><strong>5. Create &amp; boot Windows 11:</strong> Tap <strong>New PC</strong>, select your Windows 11 ARM64 ISO, and tap <strong>Boot Windows 11</strong>.</span>
+                <span id="checklist-step-5"><strong>5. Create &amp; boot Windows 11:</strong> Tap <strong>New PC</strong>, accept the recommended RAM/cores, select your ARM64 ISO, and tap <strong>Boot Windows 11</strong>.</span>
               </label>
             </li>
           </ul>
@@ -164,26 +180,75 @@
     </section>
 
     <section id="windows11" class="block">
-      <h2>Recommended Windows 11 Settings (A16 iPad)</h2>
+      <h2>Recommended VM Settings by Device</h2>
       <p class="section-lead">
-        iPadOS does not give sideloaded apps access to Apple's Hypervisor framework, so Windows 11 ARM64 runs emulated under QEMU TCG JIT.
-        Keep these defaults for stability on a 6 GB A16 iPad:
+        WinPad automatically reads your device's physical RAM and core count to prefill safe Windows 11 settings.
+        Keep RAM within the safe ceiling below so iOS/iPadOS does not close the VM under memory pressure:
       </p>
 
       <div class="summary-box">
+        <table>
+          <thead>
+            <tr>
+              <th>Device</th>
+              <th>Device RAM</th>
+              <th>Recommended VM RAM</th>
+              <th>Safe Max RAM</th>
+              <th>vCPUs</th>
+              <th>Disk</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>iPad (A16)</td>
+              <td>6 GB</td>
+              <td><strong>4096 MB</strong></td>
+              <td>4096 MB</td>
+              <td>4</td>
+              <td>64 GB</td>
+            </tr>
+            <tr>
+              <td>iPad Air / Pro (M1–M5)</td>
+              <td>8 GB</td>
+              <td><strong>4096 MB</strong></td>
+              <td>5120 MB</td>
+              <td>4</td>
+              <td>64 GB</td>
+            </tr>
+            <tr>
+              <td>iPad Pro (M1–M5, 1TB/2TB)</td>
+              <td>16 GB</td>
+              <td><strong>8192 MB</strong></td>
+              <td>10240 MB</td>
+              <td>6</td>
+              <td>128 GB</td>
+            </tr>
+            <tr>
+              <td>iPhone 17 / 17 Air</td>
+              <td>8 GB</td>
+              <td><strong>4096 MB</strong></td>
+              <td>5120 MB</td>
+              <td>4</td>
+              <td>64 GB</td>
+            </tr>
+            <tr>
+              <td>iPhone 17 Pro / Pro Max</td>
+              <td>12 GB</td>
+              <td><strong>6144 MB</strong></td>
+              <td>7168 MB</td>
+              <td>6</td>
+              <td>64 GB</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="summary-box" style="margin-top: 1rem;">
         <table>
           <tbody>
             <tr>
               <th>Guest Image</th>
               <td>Official Windows 11 ARM64 ISO from Microsoft (or a stripped Tiny11 ARM64 ISO for better speed)</td>
-            </tr>
-            <tr>
-              <th>Memory (RAM)</th>
-              <td><strong>4096 MB</strong> maximum (going higher risks iPadOS closing the app for memory usage)</td>
-            </tr>
-            <tr>
-              <th>CPU &amp; Storage</th>
-              <td><strong>4 cores</strong>, <strong>64 GB</strong> sparse NVMe virtual disk (grows only as data is written)</td>
             </tr>
             <tr>
               <th>Firmware &amp; TPM</th>

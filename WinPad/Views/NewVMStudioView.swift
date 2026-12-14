@@ -5,10 +5,12 @@ struct NewVMStudioView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var store: WinPadStore
 
+    private let profile = WinPadDeviceProfile.current
+
     @State private var name: String = "Windows 11 ARM64"
-    @State private var ramMB: Double = 4096
-    @State private var cpuCores: Int = 4
-    @State private var diskSizeGB: Double = 64
+    @State private var ramMB: Double = Double(WinPadDeviceProfile.current.recommendedRAMMB)
+    @State private var cpuCores: Int = WinPadDeviceProfile.current.recommendedCores
+    @State private var diskSizeGB: Double = Double(WinPadDeviceProfile.current.recommendedDiskGB)
     @State private var tpmEnabled: Bool = true
     @State private var secureBootEnabled: Bool = true
     @State private var audioEnabled: Bool = true
@@ -17,8 +19,8 @@ struct NewVMStudioView: View {
     @State private var errorMessage: String?
 
     private var ramWarning: String? {
-        if ramMB > 4096 {
-            return "Above 4096 MB risks iPadOS jetsam killing the VM on a 6 GB A16 iPad."
+        if Int(ramMB) > profile.safeMaxRAMMB {
+            return "Above \(profile.safeMaxRAMMB) MB risks iOS/iPadOS closing the VM on your \(profile.physicalMemoryGB) GB device."
         }
         return nil
     }
@@ -26,6 +28,32 @@ struct NewVMStudioView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section("Detected Device & Recommendation") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Label(profile.displayName, systemImage: profile.modelIdentifier.hasPrefix("iPhone") ? "iphone" : "ipad")
+                                .font(.subheadline.weight(.semibold))
+                            Spacer()
+                            Text("\(profile.hostCores) Host Cores")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Text(profile.tuningNote)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Button {
+                        ramMB = Double(profile.recommendedRAMMB)
+                        cpuCores = profile.recommendedCores
+                        diskSizeGB = Double(profile.recommendedDiskGB)
+                    } label: {
+                        Label(
+                            "Apply Recommended (\(profile.recommendedRAMMB) MB RAM · \(profile.recommendedCores) Cores · \(profile.recommendedDiskGB) GB)",
+                            systemImage: "wand.and.stars"
+                        )
+                    }
+                }
+
                 Section("Workstation Profile") {
                     TextField("PC Name", text: $name)
                     HStack {
@@ -61,7 +89,7 @@ struct NewVMStudioView: View {
                     }
                 }
 
-                Section("A16 iPad Hardware Tuning") {
+                Section("Hardware Allocation") {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
                             Text("Memory (RAM)")
@@ -70,19 +98,19 @@ struct NewVMStudioView: View {
                                 .fontWeight(.semibold)
                                 .foregroundStyle(ramWarning == nil ? WinPadTheme.accent : WinPadTheme.warning)
                         }
-                        Slider(value: $ramMB, in: 2048...4608, step: 512)
+                        Slider(value: $ramMB, in: 2048...Double(profile.sliderMaxRAMMB), step: 512)
                         if let ramWarning {
                             Text(ramWarning)
                                 .font(.caption)
                                 .foregroundStyle(WinPadTheme.warning)
                         } else {
-                            Text("Recommended: 4096 MB for Windows 11 on a 6 GB A16 iPad.")
+                            Text("Recommended: \(profile.recommendedRAMMB) MB (safe max \(profile.safeMaxRAMMB) MB).")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                     }
 
-                    Stepper("CPU Cores: \(cpuCores)", value: $cpuCores, in: 2...6)
+                    Stepper("CPU Cores: \(cpuCores)", value: $cpuCores, in: 2...profile.maxSliderCores)
 
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
@@ -91,7 +119,7 @@ struct NewVMStudioView: View {
                             Text("\(Int(diskSizeGB)) GB")
                                 .fontWeight(.semibold)
                         }
-                        Slider(value: $diskSizeGB, in: 32...128, step: 8)
+                        Slider(value: $diskSizeGB, in: 32...256, step: 16)
                         Text("Uses disk space only as Windows writes data.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -138,7 +166,10 @@ struct NewVMStudioView: View {
     }
 
     private func createPC() {
-        var cfg = WinPadVMConfig.defaultWindows11(name: name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Windows 11 ARM64" : name)
+        var cfg = WinPadVMConfig.defaultWindows11(
+            name: name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Windows 11 ARM64" : name,
+            profile: profile
+        )
         cfg.ramMB = Int(ramMB)
         cfg.cpuCores = cpuCores
         cfg.diskSizeGB = Int(diskSizeGB)

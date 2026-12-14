@@ -10,6 +10,8 @@ struct VMSettingsSheet: View {
     @State private var showDeleteConfirm = false
     @State private var alertMessage: String?
 
+    private let profile = WinPadDeviceProfile.current
+
     var body: some View {
         NavigationStack {
             Form {
@@ -24,22 +26,37 @@ struct VMSettingsSheet: View {
                 }
 
                 Section("Hardware") {
+                    Button {
+                        vm.ramMB = profile.recommendedRAMMB
+                        vm.cpuCores = profile.recommendedCores
+                    } label: {
+                        Label(
+                            "Use Recommended for \(profile.displayName) (\(profile.recommendedRAMMB) MB · \(profile.recommendedCores) Cores)",
+                            systemImage: "wand.and.stars"
+                        )
+                    }
                     VStack(alignment: .leading) {
                         HStack {
                             Text("RAM")
                             Spacer()
                             Text("\(vm.ramMB) MB")
+                                .foregroundStyle(vm.ramMB > profile.safeMaxRAMMB ? WinPadTheme.warning : .primary)
                         }
                         Slider(
                             value: Binding(
                                 get: { Double(vm.ramMB) },
                                 set: { vm.ramMB = Int($0) }
                             ),
-                            in: 2048...4608,
+                            in: 2048...Double(profile.sliderMaxRAMMB),
                             step: 512
                         )
+                        if vm.ramMB > profile.safeMaxRAMMB {
+                            Text("Above \(profile.safeMaxRAMMB) MB safe limit on \(profile.physicalMemoryGB) GB device.")
+                                .font(.caption)
+                                .foregroundStyle(WinPadTheme.warning)
+                        }
                     }
-                    Stepper("CPU Cores: \(vm.cpuCores)", value: $vm.cpuCores, in: 2...6)
+                    Stepper("CPU Cores: \(vm.cpuCores)", value: $vm.cpuCores, in: 2...profile.maxSliderCores)
                     Toggle("TPM 2.0 (swtpm)", isOn: $vm.tpmEnabled)
                     Toggle("UEFI Secure Boot", isOn: $vm.secureBootEnabled)
                     Toggle("Audio (SPICE HDA)", isOn: $vm.audioEnabled)
