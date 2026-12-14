@@ -42,7 +42,7 @@ final class WinPadJITService: NSObject, NSExtensionRequestHandling {
                 reply.outcome = .succeeded
                 reply.ddiMounted = false
                 reply.detail = "Developer Disk Image cache cleared."
-                appendLog("DDI cache reset at \(ddiPaths.imagePath.path)")
+                appendLog("DDI cache reset at \(ddiPaths.imagePath)")
             } catch {
                 reply.outcome = .failed
                 reply.detail = "Failed to reset DDI cache: \(error.localizedDescription)"
@@ -79,6 +79,9 @@ final class WinPadJITService: NSObject, NSExtensionRequestHandling {
                         reply.outcome = .failed
                         reply.ddiMounted = false
                         reply.detail = reason
+                    @unknown default:
+                        reply.outcome = .failed
+                        reply.detail = "Unknown device preparation result."
                     }
                 }
             } catch {
@@ -163,6 +166,8 @@ final class WinPadJITService: NSObject, NSExtensionRequestHandling {
             return "Verifying Developer Disk Image..."
         case .ready:
             return "Developer Disk Image mounted and verified."
+        @unknown default:
+            return "Preparing device..."
         }
     }
 }
