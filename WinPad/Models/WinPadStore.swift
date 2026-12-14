@@ -143,12 +143,11 @@ final class WinPadStore: ObservableObject {
     // MARK: - Boot & Lifecycle
 
     func boot(config: WinPadVMConfig, jitManager: WinPadJITManager) async {
-        guard case .stopped = vmState else {
-            if case .error = vmState {
-                vmState = .stopped
-            } else {
-                return
-            }
+        switch vmState {
+        case .stopped, .error:
+            vmState = .stopped
+        default:
+            return
         }
 
         activeVMID = config.id
