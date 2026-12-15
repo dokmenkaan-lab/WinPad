@@ -14,15 +14,15 @@ enum WinPadJITMethod: String, CaseIterable, Codable, Identifiable {
         switch self {
         case .builtIn: return "Built-In WinPad JIT (StikJIT)"
         case .stikDebug: return "External StikDebug App"
-        case .none: return "Interpreter Only (Very Slow)"
+        case .none: return "Safe TCI Engine (No JIT)"
         }
     }
 
     var subtitle: String {
         switch self {
         case .builtIn: return "Uses WinPad's embedded helper + imported pairing file + LocalDevVPN."
-        case .stikDebug: return "Hands off to external StikDebug app via URL scheme."
-        case .none: return "Skips JIT entirely; Windows 11 boot is generally impractical."
+        case .stikDebug: return "Hands off to external StikDebug app with legacy.js TXM script."
+        case .none: return "Uses qemu-aarch64-tci threaded interpreter — boots without LocalDevVPN, pairing files, or TXM JIT."
         }
     }
 }
@@ -45,6 +45,7 @@ final class WinPadJITManager: ObservableObject {
     @Published private(set) var hasPairingFile: Bool = false
     @Published private(set) var hasGetTaskAllow: Bool = false
     @Published private(set) var isJITCurrentlyActive: Bool = false
+    @Published private(set) var lastSessionBlessedJIT: Bool = false
     @Published private(set) var isRunningInLiveContainer: Bool = false
     @Published private(set) var ddiMounted: Bool?
     @Published private(set) var txmPresent: Bool?
@@ -66,7 +67,17 @@ final class WinPadJITManager: ObservableObject {
         let savedMethod = UserDefaults.standard.string(forKey: Self.methodKey)
             .flatMap(WinPadJITMethod.init(rawValue:)) ?? .builtIn
         self.method = savedMethod
-        self.forceScript = UserDefaults.standard.bool(forKey: Self.forceScriptKey)
+        if UserDefaults.standard.object(forKey: Self.forceScriptKey) != nil {
+            self.forceScript = UserDefaults.standard.bool(forKey: Self.forceScriptKey)
+        } else {
+            self.forceScript = Self.detectHardwareTXM() == true
+        }
+        self.txmPresent = Self.detectHardwareTXM()
+        refreshStatus()
+    }
+
+    func markSessionStopped() {
+        lastSessionBlessedJIT = false
         refreshStatus()
     }
 
@@ -74,13 +85,46 @@ final class WinPadJITManager: ObservableObject {
         hasGetTaskAllow = winpad_has_get_task_allow()
         hasPairingFile = FileManager.default.fileExists(atPath: pairingFileURL.path)
         isRunningInLiveContainer = getenv("LC_HOME_PATH") != nil
-        if winpad_is_traced() {
+        if winpad_is_traced() || lastSessionBlessedJIT {
             isJITCurrentlyActive = true
         } else if txmPresent == false && !forceScript {
             isJITCurrentlyActive = winpad_is_cs_debugged()
         } else {
             isJITCurrentlyActive = false
         }
+    }
+
+    static func detectHardwareTXM() -> Bool? {
+        #if targetEnvironment(simulator)
+        return false
+        #else
+        var systemInfo = utsname()
+        uname(&systemInfo)
+        let hardware = withUnsafePointer(to: &systemInfo.machine) { ptr in
+            ptr.withMemoryRebound(to: CChar.self, capacity: Int(_SYS_NAMEN)) {
+                String(cString: $0)
+            }
+        }
+        let osVersion = ProcessInfo.processInfo.operatingSystemVersion
+        if osVersion.majorVersion >= 27 {
+            if hardware == "iPad8,11" || hardware == "iPad8,12" {
+                return false
+            }
+            if hardware.hasPrefix("iPad") || hardware.hasPrefix("iPhone") {
+                return true
+            }
+        } else if osVersion.majorVersion == 26 {
+            func parsePair(_ prefix: String) -> (Int, Int)? {
+                guard hardware.hasPrefix(prefix) else { return nil }
+                let parts = hardware.dropFirst(prefix.count).split(separator: ",")
+                guard parts.count == 2, let major = Int(parts[0]), let minor = Int(parts[1]) else { return nil }
+                return (major, minor)
+            }
+            if let pair = parsePair("iPad"), pair >= (14, 5) { return true }
+            if let pair = parsePair("iPhone"), pair >= (14, 2) { return true }
+        }
+        return nil
+        #endif
     }
 
     func appendLog(_ line: String) {
@@ -182,6 +226,11 @@ final class WinPadJITManager: ObservableObject {
     }
 
     func probeTXMIfNeeded() async {
+        if txmPresent == nil, let hw = Self.detectHardwareTXM() {
+            txmPresent = hw
+            refreshStatus()
+            return
+        }
         guard txmPresent == nil, !isRunningInLiveContainer else { return }
         let req = WinPadJITIPC.Request(operation: .probeTXM)
         if let reply = await invokeHelper(request: req, timeout: 10) {
@@ -267,7 +316,8 @@ final class WinPadJITManager: ObservableObject {
 
         switch method {
         case .none:
-            appendLog("Interpreter mode selected — skipping JIT.")
+            appendLog("Safe TCI Engine selected — running without JIT.")
+            lastSessionBlessedJIT = false
             return
 
         case .stikDebug:
@@ -293,7 +343,7 @@ final class WinPadJITManager: ObservableObject {
             let opened = await UIApplication.shared.open(url)
             if !opened {
                 throw NSError(domain: "com.winpad.app.jit", code: 3, userInfo: [
-                    NSLocalizedDescriptionKey: "Could not open StikDebug. Switch JIT Method to Built-In WinPad JIT or install StikDebug."
+                    NSLocalizedDescriptionKey: "Could not open StikDebug. Switch JIT Method to Built-In WinPad JIT or Safe TCI Engine."
                 ])
             }
             let expectsScript = (txmPresent != false || forceScript)
@@ -308,6 +358,7 @@ final class WinPadJITManager: ObservableObject {
                             return
                         }
                     } else {
+                        lastSessionBlessedJIT = true
                         refreshStatus()
                         return
                     }
@@ -366,6 +417,9 @@ final class WinPadJITManager: ObservableObject {
                     self.lastStatusMessage = reply.detail
                     if let ddi = reply.ddiMounted { self.ddiMounted = ddi }
                     if let txm = reply.txmPresent { self.txmPresent = txm }
+                    if reply.outcome == .succeeded {
+                        self.lastSessionBlessedJIT = true
+                    }
                     self.refreshStatus()
                 }
             }
@@ -375,13 +429,14 @@ final class WinPadJITManager: ObservableObject {
             while Date() < deadline {
                 if helperState.finished {
                     if let reply = helperState.reply, reply.outcome == .succeeded {
+                        lastSessionBlessedJIT = true
                         refreshStatus()
-                        if !winpad_is_traced() && !winpad_is_cs_debugged() {
+                        if !winpad_is_traced() && !winpad_is_cs_debugged() && txmPresent != true {
                             throw NSError(domain: "com.winpad.app.jit", code: 10, userInfo: [
                                 NSLocalizedDescriptionKey: "JIT helper returned success, but neither P_TRACED nor CS_DEBUGGED is active."
                             ])
                         }
-                        appendLog("Built-In JIT attached/detached cleanly — booting QEMU.")
+                        appendLog("Built-In JIT attached/blessed cleanly — booting QEMU.")
                         return
                     }
                     let msg = helperState.reply?.detail ?? "Built-In JIT helper exited before attaching. Check LocalDevVPN and pairing file."
@@ -397,6 +452,7 @@ final class WinPadJITManager: ObservableObject {
                         continue
                     }
                     if winpad_is_traced() {
+                        lastSessionBlessedJIT = true
                         refreshStatus()
                         appendLog("Debugger attached — starting QEMU for brk #0x69 blessing.")
                         return

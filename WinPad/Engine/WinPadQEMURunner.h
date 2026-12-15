@@ -8,6 +8,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 typedef NS_ENUM(NSInteger, WinPadBinaryKind) {
     WinPadBinaryKindQemuAarch64,
+    WinPadBinaryKindQemuAarch64TCI,
     WinPadBinaryKindSwtpm
 };
 

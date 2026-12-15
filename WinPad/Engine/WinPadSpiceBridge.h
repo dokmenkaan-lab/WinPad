@@ -13,6 +13,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)spiceBridgeDidCreateInput:(CSInput *)input NS_SWIFT_NAME(spiceBridgeDidCreateInput(_:));
 - (void)spiceBridgeDidDestroyInput:(CSInput *)input NS_SWIFT_NAME(spiceBridgeDidDestroyInput(_:));
 - (void)spiceBridgeDidChangeDynamicResolution:(BOOL)supported NS_SWIFT_NAME(spiceBridgeDidChangeDynamicResolution(_:));
+- (void)spiceBridgeDidReceiveSerialText:(NSString *)text NS_SWIFT_NAME(spiceBridgeDidReceiveSerialText(_:));
 - (void)spiceBridgeDidDisconnect NS_SWIFT_NAME(spiceBridgeDidDisconnect());
 @end
 
@@ -33,6 +34,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (BOOL)prepareClientWithError:(NSError * _Nullable *)error;
 - (void)setSharedDirectoryURL:(nullable NSURL *)directoryURL readOnly:(BOOL)readOnly;
+- (void)sendSerialData:(NSData *)data;
 
 @end
 

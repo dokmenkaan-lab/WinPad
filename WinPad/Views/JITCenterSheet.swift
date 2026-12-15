@@ -23,9 +23,15 @@ struct JITCenterSheet: View {
                     .pickerStyle(.inline)
                     .labelsHidden()
 
-                    Text(jitManager.method.subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    if jitManager.method == .stikDebug {
+                        Text("Open external StikDebug manually only if you want StikDebug to manage pairing outside WinPad. TXM devices receive script-name=legacy.js automatically.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else if jitManager.method == .none {
+                        Text("Safe TCI Mode runs qemu-aarch64-tci (Threaded Interpreter) built without dynamic WX codegen. No VPN, no pairing file, and no TXM JIT script are required.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
 
                 Section("Environment Diagnostics") {
@@ -42,7 +48,7 @@ struct JITCenterSheet: View {
                     statusRow(
                         label: "Free Jetsam Headroom",
                         value: profile.availableMemoryMB > 0 ? "\(profile.availableMemoryMB) MB" : "Unknown",
-                        ok: profile.availableMemoryMB == 0 || profile.availableMemoryMB >= 2200
+                        ok: profile.availableMemoryMB == 0 || profile.availableMemoryMB >= 1900
                     )
                     statusRow(
                         label: "Pairing File (Documents/StikJIT)",
@@ -199,7 +205,7 @@ struct JITCenterSheet: View {
 
     private var txmLabel: String {
         switch jitManager.txmPresent {
-        case .some(true): return "Present (iOS 26/27)"
+        case .some(true): return "Present (iOS 26/27 Hardware)"
         case .some(false): return "Not Present"
         case .none: return "Run Prepare to Detect"
         }

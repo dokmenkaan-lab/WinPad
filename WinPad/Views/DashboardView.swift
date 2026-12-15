@@ -172,19 +172,22 @@ struct DashboardView: View {
         switch jitManager.method {
         case .builtIn: return "Built-In JIT Engine (StikJIT)"
         case .stikDebug: return "External StikDebug Fallback"
-        case .none: return "Interpreter Mode (No JIT)"
+        case .none: return "Safe TCI Engine (No JIT)"
         }
     }
 
     private var jitSubtitle: String {
+        if jitManager.method == .none {
+            return "No-JIT threaded interpreter active. Slower than JIT, but boots on locked TXM devices without LocalDevVPN."
+        }
         if jitManager.isJITCurrentlyActive {
             return "Debugger attached/blessed. Ready to boot Windows 11 at full TCG JIT speed."
         }
         if !jitManager.hasGetTaskAllow {
-            return "Missing get-task-allow entitlement. Sideload via AltStore so debugging is allowed."
+            return "Missing get-task-allow entitlement. Sideload via AltStore — or switch to Safe TCI Engine in JIT Center."
         }
         if jitManager.method == .builtIn && !jitManager.hasPairingFile {
-            return "Import your pairing file once in JIT Center, turn on LocalDevVPN, and boot directly inside WinPad."
+            return "Import your pairing file in JIT Center (with LocalDevVPN) or switch to Safe TCI Engine to test boot without JIT."
         }
         return "Automatic on-boot JIT attach armed. Keep LocalDevVPN turned ON before tapping Boot."
     }
@@ -220,10 +223,23 @@ struct DashboardView: View {
                     Text(message)
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    Button("View Boot Log") {
-                        showBootLog = true
+                    HStack(spacing: 12) {
+                        Button("View Boot Log") {
+                            showBootLog = true
+                        }
+                        .font(.caption.weight(.semibold))
+                        if let vm = store.vms.first(where: { $0.id == store.activeVMID }) ?? store.vms.first,
+                           !vm.useSafeTCIEngine && jitManager.method != .none {
+                            Button("Boot via Safe TCI (No JIT)") {
+                                var copy = vm
+                                copy.useSafeTCIEngine = true
+                                try? store.save(copy)
+                                Task { await store.boot(config: copy, jitManager: jitManager) }
+                            }
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(WinPadTheme.accent)
+                        }
                     }
-                    .font(.caption.weight(.semibold))
                 }
                 Spacer()
                 Button("Dismiss") {

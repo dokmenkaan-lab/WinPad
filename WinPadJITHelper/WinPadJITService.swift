@@ -111,7 +111,7 @@ final class WinPadJITService: NSObject, NSExtensionRequestHandling {
             reply.txmPresent = StikJIT.isTXMPresent
             do {
                 try withTemporaryPairingFile(pairingData) { pairingURL in
-                    // QEMU v10.0.12-utm raises `brk #0x69` with x0=addr, x1=size -> `.legacy`
+                    appendLog("Running legacy.js (brk #0x69 TXM blessing)...")
                     try StikJIT.enableJIT(
                         targetPID: targetPID,
                         pairingFile: pairingURL,
@@ -127,7 +127,8 @@ final class WinPadJITService: NSObject, NSExtensionRequestHandling {
                     )
                     reply.outcome = .succeeded
                     reply.ddiMounted = true
-                    reply.detail = "Built-in JIT enabled and blessed QEMU code cache."
+                    let txmText = reply.txmPresent == true ? "TXM present (legacy.js armed)" : "standard debugger attach"
+                    reply.detail = "Built-in JIT enabled (\(txmText))."
                 }
             } catch {
                 reply.outcome = .failed

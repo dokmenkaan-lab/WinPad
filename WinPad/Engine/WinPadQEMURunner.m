@@ -2,6 +2,8 @@
 #import <dlfcn.h>
 #import <pthread.h>
 #import <stdlib.h>
+#import <unistd.h>
+#import <getopt.h>
 
 extern char **environ;
 
@@ -42,17 +44,33 @@ extern char **environ;
     return self;
 }
 
+static BOOL sWinPadHasInitializedJitQemu = NO;
+static BOOL sWinPadHasInitializedTciQemu = NO;
+
+- (NSString *)binaryDisplayName {
+    switch (self.kind) {
+        case WinPadBinaryKindQemuAarch64:
+            return @"qemu-aarch64-softmmu";
+        case WinPadBinaryKindQemuAarch64TCI:
+            return @"qemu-aarch64-tci";
+        case WinPadBinaryKindSwtpm:
+            return @"swtpm";
+    }
+}
+
 - (NSString *)frameworkRelativePath {
     switch (self.kind) {
         case WinPadBinaryKindQemuAarch64:
             return @"qemu-aarch64-softmmu.framework/qemu-aarch64-softmmu";
+        case WinPadBinaryKindQemuAarch64TCI:
+            return @"qemu-aarch64-tci.framework/qemu-aarch64-tci";
         case WinPadBinaryKindSwtpm:
             return @"swtpm.0.framework/swtpm.0";
     }
 }
 
 - (BOOL)resolveSymbols:(void *)handle error:(NSError * _Nullable *)error {
-    if (self.kind == WinPadBinaryKindQemuAarch64) {
+    if (self.kind == WinPadBinaryKindQemuAarch64 || self.kind == WinPadBinaryKindQemuAarch64TCI) {
         _qemuInit = dlsym(handle, "qemu_init");
         _qemuMainLoop = dlsym(handle, "qemu_main_loop");
         _qemuCleanup = dlsym(handle, "qemu_cleanup");
@@ -81,7 +99,7 @@ extern char **environ;
 static void *winpad_thread_entry(void *ctx) {
     @autoreleasepool {
         WinPadQEMURunner *self = (__bridge_transfer WinPadQEMURunner *)ctx;
-        const char *progName = (self.kind == WinPadBinaryKindQemuAarch64) ? "qemu-aarch64-softmmu" : "swtpm";
+        const char *progName = [self binaryDisplayName].UTF8String;
         NSUInteger count = self.arguments.count;
         char **argv = calloc(count + 2, sizeof(char *));
         if (!argv) {
@@ -106,8 +124,15 @@ static void *winpad_thread_entry(void *ctx) {
             }
         }];
 
+        optind = 1;
+        optreset = 1;
         int ret = 0;
-        if (self.kind == WinPadBinaryKindQemuAarch64) {
+        if (self.kind == WinPadBinaryKindQemuAarch64 || self.kind == WinPadBinaryKindQemuAarch64TCI) {
+            if (self.kind == WinPadBinaryKindQemuAarch64) {
+                sWinPadHasInitializedJitQemu = YES;
+            } else {
+                sWinPadHasInitializedTciQemu = YES;
+            }
             ret = self->_qemuInit((int)(count + 1), (const char **)argv, (const char **)environ);
             if (ret == 0) {
                 self->_qemuMainLoop();
@@ -133,12 +158,25 @@ static void *winpad_thread_entry(void *ctx) {
     if (self.logging) {
         NSString *joined = [self.arguments componentsJoinedByString:@" "];
         [self.logging writeLine:[NSString stringWithFormat:@"[WinPad] Launching %@ %@\n",
-                                 self.kind == WinPadBinaryKindQemuAarch64 ? @"qemu-aarch64-softmmu" : @"swtpm",
+                                 [self binaryDisplayName],
                                  joined]];
     }
 }
 
 - (void)startBinaryWithCompletion:(void (^)(NSError * _Nullable))completion {
+    if (self.kind == WinPadBinaryKindQemuAarch64 && sWinPadHasInitializedJitQemu) {
+        completion([NSError errorWithDomain:@"com.winpad.app.qemu"
+                                       code:-4
+                                   userInfo:@{ NSLocalizedDescriptionKey: @"The standard JIT QEMU engine already ran in this WinPad session. Reopen WinPad to reboot cleanly, or switch to the Safe TCI Engine (No JIT) immediately." }]);
+        return;
+    }
+    if (self.kind == WinPadBinaryKindQemuAarch64TCI && sWinPadHasInitializedTciQemu) {
+        completion([NSError errorWithDomain:@"com.winpad.app.qemu"
+                                       code:-4
+                                   userInfo:@{ NSLocalizedDescriptionKey: @"The Safe TCI QEMU engine already ran in this WinPad session. Reopen WinPad to reboot cleanly with your saved settings." }]);
+        return;
+    }
+
     [NSFileManager.defaultManager changeCurrentDirectoryPath:self.workingDirectory.path];
     [self setupPipeLogging];
 

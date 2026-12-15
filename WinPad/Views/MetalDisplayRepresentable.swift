@@ -31,12 +31,15 @@ final class WinPadDisplayController: UIViewController, UIKeyInput {
     var touchMode: WinPadTouchMode = .direct {
         didSet { syncMouseMode() }
     }
+    var onVideoActivityChanged: ((Bool) -> Void)?
 
     private let mtkView = MTKView()
     private var renderer: CSMetalRenderer?
     private var lastTrackpadPoint: CGPoint?
     private var displaySizeObservation: NSKeyValueObservation?
     private var currentButtonMask: CSInputButton = []
+    private var hasDetectedGuestVideo = false
+    private var placeholderProbeTimer: Timer?
 
     override var canBecomeFirstResponder: Bool { true }
     var hasText: Bool { false }
@@ -85,16 +88,112 @@ final class WinPadDisplayController: UIViewController, UIKeyInput {
         }
         displaySizeObservation?.invalidate()
         displaySizeObservation = nil
+        placeholderProbeTimer?.invalidate()
+        placeholderProbeTimer = nil
+        reportGuestVideoActive(false)
 
         if let display {
             display.addRenderer(renderer)
             displaySizeObservation = display.observe(\.displaySize, options: [.initial, .new]) { [weak self] _, _ in
                 DispatchQueue.main.async {
                     self?.updateViewportTransform()
+                    self?.evaluateDisplayActivity()
                 }
             }
             updateViewportTransform()
+            evaluateDisplayActivity()
+            startPlaceholderProbeIfNeeded()
         }
+    }
+
+    private func reportGuestVideoActive(_ active: Bool) {
+        guard hasDetectedGuestVideo != active else { return }
+        hasDetectedGuestVideo = active
+        onVideoActivityChanged?(active)
+        if active {
+            placeholderProbeTimer?.invalidate()
+            placeholderProbeTimer = nil
+        }
+    }
+
+    private func startPlaceholderProbeIfNeeded() {
+        placeholderProbeTimer?.invalidate()
+        guard display != nil, !hasDetectedGuestVideo else { return }
+        placeholderProbeTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            self?.evaluateDisplayActivity()
+        }
+    }
+
+    private func evaluateDisplayActivity() {
+        guard let display else {
+            reportGuestVideoActive(false)
+            return
+        }
+        let guestSize = display.displaySize
+        guard guestSize.width > 0, guestSize.height > 0 else {
+            return
+        }
+        // Any mode change away from QEMU's hardcoded 640x480 placeholder canvas proves guest video output is active.
+        if abs(guestSize.width - 640) > 1 || abs(guestSize.height - 480) > 1 {
+            reportGuestVideoActive(true)
+            return
+        }
+        guard !hasDetectedGuestVideo else { return }
+        display.screenshot { [weak self] screenshot in
+            guard let self, let image = screenshot?.image, let cgImage = image.cgImage else { return }
+            let isRealVideo = Self.isNonPlaceholderFrame(cgImage)
+            DispatchQueue.main.async {
+                if isRealVideo {
+                    self.reportGuestVideoActive(true)
+                }
+            }
+        }
+    }
+
+    /// Distinguishes QEMU's centered greyscale `"Display output is not active."` 640x480 placeholder from real UEFI/OS output.
+    private static func isNonPlaceholderFrame(_ cgImage: CGImage) -> Bool {
+        let width = 80
+        let height = 60
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+        guard let ctx = CGContext(
+            data: &pixels,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width * 4,
+            space: colorSpace,
+            bitmapInfo: bitmapInfo
+        ) else {
+            return false
+        }
+        ctx.interpolationQuality = .low
+        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+
+        var centerLitCount = 0
+        for y in 0..<height {
+            for x in 0..<width {
+                let idx = (y * width + x) * 4
+                let r = Int(pixels[idx])
+                let g = Int(pixels[idx + 1])
+                let b = Int(pixels[idx + 2])
+                let maxC = max(r, g, b)
+                let minC = min(r, g, b)
+                // Any colored pixel indicates genuine UEFI/Windows UI rather than QEMU's monochrome placeholder.
+                if maxC - minC > 18 {
+                    return true
+                }
+                let inPlaceholderBand = (x >= 22 && x <= 57 && y >= 26 && y <= 33)
+                if maxC > 12 {
+                    if !inPlaceholderBand {
+                        return true
+                    }
+                    centerLitCount += 1
+                }
+            }
+        }
+        return centerLitCount > 240
     }
 
     private func updateViewportTransform() {
@@ -411,9 +510,11 @@ struct MetalDisplayRepresentable: UIViewControllerRepresentable {
     let input: CSInput?
     let touchMode: WinPadTouchMode
     @Binding var controllerRef: WinPadDisplayController?
+    var onVideoActivityChanged: ((Bool) -> Void)?
 
     func makeUIViewController(context: Context) -> WinPadDisplayController {
         let vc = WinPadDisplayController()
+        vc.onVideoActivityChanged = onVideoActivityChanged
         DispatchQueue.main.async {
             controllerRef = vc
         }
@@ -421,6 +522,7 @@ struct MetalDisplayRepresentable: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ uiViewController: WinPadDisplayController, context: Context) {
+        uiViewController.onVideoActivityChanged = onVideoActivityChanged
         uiViewController.display = display
         uiViewController.input = input
         uiViewController.touchMode = touchMode

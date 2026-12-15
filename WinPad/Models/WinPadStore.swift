@@ -12,10 +12,14 @@ final class WinPadStore: ObservableObject {
     @Published private(set) var activeInput: CSInput?
     @Published private(set) var dynamicResolutionSupported: Bool = false
     @Published private(set) var vmConsoleLogs: [String] = []
+    @Published private(set) var serialConsoleText: String = ""
+    @Published private(set) var bootStartedAt: Date?
+    @Published private(set) var activeSessionUsesTCI: Bool = false
     @Published var showWorkspace: Bool = false
     @Published private(set) var lastUnexpectedExitReport: String?
     @Published private(set) var runtimeAdjustmentNote: String?
 
+    private weak var lastJITManager: WinPadJITManager?
     private var qemuVM: QEMUVirtualMachine?
     private var swtpmRunner: WinPadQEMURunner?
     private var spiceBridge: WinPadSpiceBridge?
@@ -62,6 +66,15 @@ final class WinPadStore: ObservableObject {
 
     func efiVarsURL(for id: UUID) -> URL {
         vmDirectory(for: id).appendingPathComponent("efi_vars.fd")
+    }
+
+    func efiVarsFlavorURL(for id: UUID) -> URL {
+        vmDirectory(for: id).appendingPathComponent(".efi-vars-flavor")
+    }
+
+    var activeConfig: WinPadVMConfig? {
+        guard let activeVMID else { return nil }
+        return vms.first(where: { $0.id == activeVMID })
     }
 
     func tpmDataURL(for id: UUID) -> URL {
@@ -131,6 +144,10 @@ final class WinPadStore: ObservableObject {
         if FileManager.default.fileExists(atPath: vars.path) {
             try FileManager.default.removeItem(at: vars)
         }
+        let flavor = efiVarsFlavorURL(for: config.id)
+        if FileManager.default.fileExists(atPath: flavor.path) {
+            try FileManager.default.removeItem(at: flavor)
+        }
         try ensureEFIVars(for: config)
     }
 
@@ -172,8 +189,11 @@ final class WinPadStore: ObservableObject {
             return
         }
 
+        lastJITManager = jitManager
         activeVMID = config.id
         vmConsoleLogs.removeAll()
+        serialConsoleText = ""
+        bootStartedAt = Date()
         lastUnexpectedExitReport = nil
         runtimeAdjustmentNote = nil
         startBootLog(for: config)
@@ -187,12 +207,19 @@ final class WinPadStore: ObservableObject {
                 ])
             }
 
+            let useTCI = config.useSafeTCIEngine || (jitManager.method == .none)
+            activeSessionUsesTCI = useTCI
+
             let profile = WinPadDeviceProfile.current
-            let tbSizeMB = profile.recommendedTBSizeMB
-            let (effectiveRAM, ramNote) = profile.safeRuntimeRAM(requestedMB: config.ramMB, tbSizeMB: tbSizeMB)
+            let tbSizeMB = useTCI ? min(profile.recommendedTBSizeMB, 32) : profile.recommendedTBSizeMB
+            let (effectiveRAM, ramNote) = profile.safeRuntimeRAM(
+                requestedMB: config.ramMB,
+                tbSizeMB: tbSizeMB,
+                splitWX: !useTCI
+            )
             runtimeAdjustmentNote = ramNote
             appendBootLog("Device: \(profile.displayName) (\(profile.modelIdentifier)), entMem=\(profile.hasIncreasedMemoryLimit), avail=\(winpad_available_memory_mb()) MB")
-            appendBootLog("Memory plan: requested=\(config.ramMB) MB -> effective=\(effectiveRAM) MB, tb-size=\(tbSizeMB) MB, cores=\(config.cpuCores)")
+            appendBootLog("Engine: \(useTCI ? "Safe TCI (No JIT)" : "TCG JIT"), display=\(config.displayAdapter.rawValue), RAM=\(effectiveRAM) MB (req=\(config.ramMB)), tb-size=\(tbSizeMB) MB, cores=\(config.cpuCores)")
             if let ramNote {
                 appendBootLog("Memory Guard: \(ramNote)")
             }
@@ -206,16 +233,21 @@ final class WinPadStore: ObservableObject {
                 appendBootLog("ISO attached: \(isoURL.lastPathComponent)")
             }
 
-            appendBootLog("Acquiring JIT (\(jitManager.method.rawValue))...")
-            vmState = .preparing("Initializing JIT...")
-            try await jitManager.acquireJITBeforeQEMUBoot { [weak self] msg in
-                self?.vmState = .preparing(msg)
-                self?.appendBootLog("JIT: \(msg)")
+            if useTCI {
+                jitManager.markSessionStopped()
+                appendBootLog("Bypassed JIT: using Safe TCI Engine (qemu-aarch64-tci).")
+            } else {
+                appendBootLog("Acquiring JIT (\(jitManager.method.rawValue))...")
+                vmState = .preparing("Initializing JIT...")
+                try await jitManager.acquireJITBeforeQEMUBoot { [weak self] msg in
+                    self?.vmState = .preparing(msg)
+                    self?.appendBootLog("JIT: \(msg)")
+                }
+                for line in jitManager.logs.suffix(12) {
+                    appendBootLog("  [JIT] \(line)")
+                }
+                appendBootLog("JIT acquisition phase completed (traced=\(winpad_is_traced()), cs_debugged=\(winpad_is_cs_debugged())).")
             }
-            for line in jitManager.logs.suffix(12) {
-                appendBootLog("  [JIT] \(line)")
-            }
-            appendBootLog("JIT acquisition phase completed (traced=\(winpad_is_traced()), cs_debugged=\(winpad_is_cs_debugged())).")
 
             let sockDir = FileManager.default.temporaryDirectory
             let spiceSocket = sockDir.appendingPathComponent("winpad-spice-\(config.id.uuidString.prefix(8)).sock")
@@ -244,6 +276,7 @@ final class WinPadStore: ObservableObject {
                 config: config,
                 effectiveRAMMB: effectiveRAM,
                 tbSizeMB: tbSizeMB,
+                useTCI: useTCI,
                 qemuResourceDir: qemuResourceDir,
                 spiceSocketName: spiceSocket.lastPathComponent,
                 swtpmSocketName: swtpmSocket.lastPathComponent,
@@ -263,7 +296,7 @@ final class WinPadStore: ObservableObject {
             bridge.displayDelegate = proxy
 
             let runner = WinPadQEMURunner(
-                kind: .qemuAarch64,
+                kind: useTCI ? .qemuAarch64TCI : .qemuAarch64,
                 arguments: argv,
                 workingDirectory: sockDir,
                 environment: [
@@ -321,6 +354,35 @@ final class WinPadStore: ObservableObject {
         }
     }
 
+    func sendSerialInput(_ text: String) {
+        guard !text.isEmpty, let data = text.data(using: .utf8) else { return }
+        spiceBridge?.sendSerialData(data)
+    }
+
+    func appendSerialText(_ rawChunk: String) {
+        let cleaned = rawChunk.replacingOccurrences(
+            of: "\u{001B}\\[[0-9;?]*[ -/]*[@-~]",
+            with: "",
+            options: .regularExpression
+        )
+        guard !cleaned.isEmpty else { return }
+        serialConsoleText.append(cleaned)
+        if serialConsoleText.count > 32_000 {
+            serialConsoleText.removeFirst(serialConsoleText.count - 32_000)
+        }
+    }
+
+    func relaunchActiveVM(jitManager: WinPadJITManager, transform: (inout WinPadVMConfig) -> Void) async {
+        guard var cfg = activeConfig ?? vms.first else { return }
+        transform(&cfg)
+        try? save(cfg)
+        if vmState == .running || qemuVM != nil {
+            await forceStop()
+            try? await Task.sleep(nanoseconds: 400_000_000)
+        }
+        await boot(config: cfg, jitManager: jitManager)
+    }
+
     func forceStop() async {
         vmState = .stopping
         appendBootLog("Force stop requested by user.")
@@ -328,6 +390,7 @@ final class WinPadStore: ObservableObject {
             try? await monitor.qemuQuit()
         }
         cleanupSession()
+        lastJITManager?.markSessionStopped()
         clearBootActiveMarker()
         vmState = .stopped
         showWorkspace = false
@@ -342,6 +405,7 @@ final class WinPadStore: ObservableObject {
             vmState = .stopped
         }
         cleanupSession()
+        lastJITManager?.markSessionStopped()
         clearBootActiveMarker()
         showWorkspace = false
     }
@@ -372,6 +436,8 @@ final class WinPadStore: ObservableObject {
         activeDisplay = nil
         activeInput = nil
         dynamicResolutionSupported = false
+        bootStartedAt = nil
+        activeSessionUsesTCI = false
         for sock in activeSocketURLs {
             try? FileManager.default.removeItem(at: sock)
         }
@@ -447,9 +513,24 @@ final class WinPadStore: ObservableObject {
 
     private func ensureEFIVars(for config: WinPadVMConfig) throws {
         let dest = efiVarsURL(for: config.id)
-        if FileManager.default.fileExists(atPath: dest.path) {
-            return
+        let flavorURL = efiVarsFlavorURL(for: config.id)
+        let expectedFlavor = config.secureBootEnabled ? "secure" : "standard"
+        let fm = FileManager.default
+
+        if fm.fileExists(atPath: dest.path) {
+            let existingFlavor = try? String(contentsOf: flavorURL, encoding: .utf8)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if existingFlavor == expectedFlavor {
+                return
+            }
+            if existingFlavor == nil && config.lastBootedAt != nil {
+                try? expectedFlavor.data(using: .utf8)?.write(to: flavorURL, options: .atomic)
+                return
+            }
+            appendBootLog("Refreshing NVRAM vars template for '\(expectedFlavor)' Secure Boot profile.")
+            try? fm.removeItem(at: dest)
         }
+
         guard let share = qemuShareURL() else {
             throw NSError(domain: "com.winpad.app.vm", code: 3, userInfo: [
                 NSLocalizedDescriptionKey: "Missing QEMU UEFI firmware folder in app bundle."
@@ -457,14 +538,15 @@ final class WinPadStore: ObservableObject {
         }
         let secureVars = share.appendingPathComponent("edk2-arm-secure-vars.fd")
         let stdVars = share.appendingPathComponent("edk2-arm-vars.fd")
-        let template = (config.secureBootEnabled && FileManager.default.fileExists(atPath: secureVars.path))
+        let template = (config.secureBootEnabled && fm.fileExists(atPath: secureVars.path))
             ? secureVars : stdVars
-        guard FileManager.default.fileExists(atPath: template.path) else {
+        guard fm.fileExists(atPath: template.path) else {
             throw NSError(domain: "com.winpad.app.vm", code: 4, userInfo: [
                 NSLocalizedDescriptionKey: "Missing \(template.lastPathComponent) in QEMU resources."
             ])
         }
-        try FileManager.default.copyItem(at: template, to: dest)
+        try fm.copyItem(at: template, to: dest)
+        try? expectedFlavor.data(using: .utf8)?.write(to: flavorURL, options: .atomic)
     }
 
     private func startSWTPM(socket: URL, dataURL: URL, workingDir: URL) async throws {
@@ -521,6 +603,7 @@ final class WinPadStore: ObservableObject {
         config: WinPadVMConfig,
         effectiveRAMMB: Int,
         tbSizeMB: Int,
+        useTCI: Bool,
         qemuResourceDir: URL,
         spiceSocketName: String,
         swtpmSocketName: String,
@@ -539,14 +622,16 @@ final class WinPadStore: ObservableObject {
             "-mon", "chardev=org.qemu.monitor.qmp,mode=control",
             "-nodefaults",
             "-vga", "none",
-            "-device", "virtio-ramfb",
+            "-device", config.displayAdapter.rawValue,
             "-cpu", "cortex-a72",
             "-smp", "cpus=\(config.cpuCores),sockets=1,cores=\(config.cpuCores),threads=1",
             "-machine", "virt,virtualization=on,gic-version=3",
-            "-accel", "tcg,tb-size=\(tbSizeMB),split-wx=on",
+            "-accel", useTCI ? "tcg,tb-size=\(tbSizeMB)" : "tcg,tb-size=\(tbSizeMB),split-wx=on",
             "-drive", "if=pflash,format=raw,unit=0,file.filename=\(uefiCode.path),file.locking=off,readonly=on",
             "-drive", "if=pflash,unit=1,file.filename=\(efiVarsURL(for: config.id).path),file.locking=off",
             "-m", "\(effectiveRAMMB)",
+            "-chardev", "spiceport,id=term0,name=com.utmapp.terminal.0",
+            "-serial", "chardev:term0",
             "-device", "nec-usb-xhci,id=usb-bus",
             "-device", "usb-tablet,bus=usb-bus.0",
             "-device", "usb-mouse,bus=usb-bus.0",
@@ -554,7 +639,7 @@ final class WinPadStore: ObservableObject {
             "-device", "virtio-net-pci,netdev=net0",
             "-netdev", "user,id=net0",
             "-device", "nvme,drive=drive_sys,serial=WINPAD01,bootindex=1",
-            "-drive", "if=none,media=disk,id=drive_sys,file.filename=\(diskURL(for: config.id).path),discard=unmap,detect-zeroes=unmap,file.locking=off",
+            "-drive", "if=none,media=disk,id=drive_sys,file.filename=\(diskURL(for: config.id).path),file.locking=off",
             "-device", "virtio-serial",
             "-device", "virtserialport,chardev=org.qemu.guest_agent,name=org.qemu.guest_agent.0",
             "-chardev", "spiceport,name=org.qemu.guest_agent.0,id=org.qemu.guest_agent",
@@ -640,6 +725,10 @@ final class WinPadStore: ObservableObject {
 
         func spiceBridgeDidChangeDynamicResolution(_ supported: Bool) {
             Task { @MainActor in store?.dynamicResolutionSupported = supported }
+        }
+
+        func spiceBridgeDidReceiveSerialText(_ text: String) {
+            Task { @MainActor in store?.appendSerialText(text) }
         }
 
         func spiceBridgeDidDisconnect() {

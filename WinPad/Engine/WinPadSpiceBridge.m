@@ -2,13 +2,14 @@
 #import "WinPad-Swift.h"
 #include <stdlib.h>
 
-@interface WinPadSpiceBridge ()
+@interface WinPadSpiceBridge () <CSPortDelegate>
 
 @property (nonatomic) NSURL *socketURL;
 @property (nonatomic) BOOL audioEnabled;
 @property (nonatomic) BOOL clipboardEnabled;
 @property (nonatomic, nullable) CSMain *spiceMain;
 @property (nonatomic, nullable) CSConnection *connection;
+@property (nonatomic, nullable) CSPort *serialPort;
 @property (nonatomic, readwrite, nullable) CSDisplay *primaryDisplay;
 @property (nonatomic, readwrite, nullable) CSInput *primaryInput;
 @property (nonatomic, readwrite) BOOL dynamicResolutionSupported;
@@ -76,6 +77,8 @@
         self.activeSharedURL = nil;
     }
     [self.connection disconnect];
+    self.serialPort.delegate = nil;
+    self.serialPort = nil;
     self.connection.delegate = nil;
     self.connection = nil;
     self.spiceMain = nil;
@@ -95,6 +98,12 @@
         [directoryURL startAccessingSecurityScopedResource];
         self.activeSharedURL = directoryURL;
         [self.connection.session setSharedDirectory:directoryURL.path readOnly:readOnly];
+    }
+}
+
+- (void)sendSerialData:(NSData *)data {
+    if (self.serialPort && self.serialPort.isOpen && data.length > 0) {
+        [self.serialPort writeData:data];
     }
 }
 
@@ -181,11 +190,53 @@
         } else if ([port.name isEqualToString:@"org.qemu.guest_agent.0"]) {
             WinPadSpicePort *gaPort = [[WinPadSpicePort alloc] initWithSpicePort:port];
             [self.connectDelegate qemuInterface:self didCreateGuestAgentPort:gaPort];
+        } else if ([port.name isEqualToString:@"com.utmapp.terminal.0"]) {
+            self.serialPort = port;
+            port.delegate = self;
         }
     });
 }
 
 - (void)spiceForwardedPortClosed:(CSConnection *)connection port:(CSPort *)port {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (port == self.serialPort) {
+            self.serialPort.delegate = nil;
+            self.serialPort = nil;
+        }
+    });
+}
+
+#pragma mark - CSPortDelegate (UEFI PL011 Serial Console)
+
+- (void)port:(CSPort *)port didRecieveData:(NSData *)data {
+    if (port != self.serialPort || data.length == 0) {
+        return;
+    }
+    NSString *chunk = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+    if (!chunk) {
+        chunk = [[NSString alloc] initWithData:data encoding:NSISOLatin1StringEncoding];
+    }
+    if (chunk.length > 0) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self.displayDelegate spiceBridgeDidReceiveSerialText:chunk];
+        });
+    }
+}
+
+- (void)portDidDisconect:(CSPort *)port {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (port == self.serialPort) {
+            self.serialPort.delegate = nil;
+            self.serialPort = nil;
+        }
+    });
+}
+
+- (void)port:(CSPort *)port didError:(NSString *)msg {
+    NSString *line = [NSString stringWithFormat:@"\n[Serial Port Error] %@\n", msg ?: @"unknown error"];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self.displayDelegate spiceBridgeDidReceiveSerialText:line];
+    });
 }
 
 @end

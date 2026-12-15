@@ -72,16 +72,17 @@ struct WinPadDeviceProfile: Equatable {
                 ? "8 GB device detected. 4096 MB is optimal (up to 5120 MB safe max)."
                 : "8 GB device (AltStore free signing without high-memory entitlement): 3072 MB recommended so iOS/iPadOS does not terminate Windows."
         } else {
-            // 6 GB A16 iPad or 4-6 GB devices: Free Apple IDs strip increased-memory-limit (~2.7-3.0 GB Jetsam ceiling)
-            recRAM = hasMemLimit ? 3584 : 2048
-            safeMax = hasMemLimit ? 4096 : 2560
-            sliderMax = hasMemLimit ? 4608 : 3584
-            tbSize = hasMemLimit ? 128 : 64
-            recCores = 4
+            // 6 GB A16 iPad or 4-6 GB devices: Free Apple IDs strip increased-memory-limit (~2.0-2.3 GB total Jetsam limit).
+            // iPadOS 27.2 also stalls UEFI GOP init when TCG tb-size is oversized alongside mirror JIT allocation.
+            recRAM = hasMemLimit ? 3584 : 1536
+            safeMax = hasMemLimit ? 4096 : 2048
+            sliderMax = hasMemLimit ? 4608 : 3072
+            tbSize = hasMemLimit ? 128 : 32
+            recCores = hasMemLimit ? 4 : 2
             recDisk = 64
             note = hasMemLimit
                 ? "6 GB device (e.g. A16 iPad) with high-memory entitlement. 3584 MB is optimal."
-                : "6 GB device (e.g. A16 iPad) on Free AltStore signing: 2048 MB RAM (2560 MB max) + 64 MB JIT cache prevents iPadOS from closing the app during boot."
+                : "6 GB device (e.g. A16 iPad) on Free AltStore signing: 1536 MB RAM + 32 MB JIT cache (2048 MB max) keeps Free-ID Jetsam headroom safe during UEFI & Windows 11 boot."
         }
 
         return WinPadDeviceProfile(
@@ -103,19 +104,19 @@ struct WinPadDeviceProfile: Equatable {
         )
     }()
 
-    /// Dynamically clamps guest RAM for unentitled AltStore installs so saved 4 GB configs don't hit Jetsam.
-    func safeRuntimeRAM(requestedMB: Int, tbSizeMB: Int) -> (effectiveMB: Int, adjustmentReason: String?) {
+    /// Dynamically clamps guest RAM for unentitled AltStore installs so saved high-RAM configs don't hit Jetsam.
+    func safeRuntimeRAM(requestedMB: Int, tbSizeMB: Int, splitWX: Bool = true) -> (effectiveMB: Int, adjustmentReason: String?) {
         let hasEnt = winpad_has_increased_memory_limit()
         if hasEnt {
             return (requestedMB, nil)
         }
         let liveAvail = Int(winpad_available_memory_mb())
-        // Mirror split-wx uses 2x tb-size plus ~384 MB overhead for QEMU/SPICE/swtpm/Metal/SwiftUI.
-        let runtimeOverheadMB = (tbSizeMB * 2) + 384
+        // Mirror split-wx uses 2x tb-size (1x under TCI) plus ~448 MB overhead for QEMU/SPICE/swtpm/Metal/SwiftUI.
+        let runtimeOverheadMB = (tbSizeMB * (splitWX ? 2 : 1)) + 448
         var safeCeiling = safeMaxRAMMB
         if liveAvail > 1024 {
             let jetsamAligned = ((liveAvail - runtimeOverheadMB) / 256) * 256
-            safeCeiling = min(safeCeiling, max(1536, jetsamAligned))
+            safeCeiling = min(safeCeiling, max(1024, jetsamAligned))
         }
         if requestedMB > safeCeiling {
             let reason = "Free AltStore signing lacks increased-memory-limit (iPadOS Jetsam headroom \(liveAvail > 0 ? "\(liveAvail) MB" : "limited")). Scaled VM RAM from \(requestedMB) MB to \(safeCeiling) MB so iPadOS does not kill WinPad."

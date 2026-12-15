@@ -14,6 +14,8 @@ struct NewVMStudioView: View {
     @State private var tpmEnabled: Bool = true
     @State private var secureBootEnabled: Bool = true
     @State private var audioEnabled: Bool = true
+    @State private var displayAdapter: WinPadDisplayAdapter = .virtioRamfb
+    @State private var useSafeTCIEngine: Bool = false
     @State private var isoURL: URL?
     @State private var showISOPicker = false
     @State private var errorMessage: String?
@@ -98,7 +100,7 @@ struct NewVMStudioView: View {
                                 .fontWeight(.semibold)
                                 .foregroundStyle(ramWarning == nil ? WinPadTheme.accent : WinPadTheme.warning)
                         }
-                        Slider(value: $ramMB, in: 2048...Double(profile.sliderMaxRAMMB), step: 512)
+                        Slider(value: $ramMB, in: 1024...Double(profile.sliderMaxRAMMB), step: 256)
                         if let ramWarning {
                             Text(ramWarning)
                                 .font(.caption)
@@ -127,6 +129,12 @@ struct NewVMStudioView: View {
                 }
 
                 Section("Windows 11 Security & Peripherals") {
+                    Picker("Display Adapter", selection: $displayAdapter) {
+                        ForEach(WinPadDisplayAdapter.allCases) { adapter in
+                            Text(adapter.title).tag(adapter)
+                        }
+                    }
+                    Toggle("Safe TCI Engine (Bypass JIT)", isOn: $useSafeTCIEngine)
                     Toggle("Emulated TPM 2.0 (swtpm)", isOn: $tpmEnabled)
                     Toggle("UEFI Secure Boot", isOn: $secureBootEnabled)
                     Toggle("Audio Output (SPICE HDA)", isOn: $audioEnabled)
@@ -176,6 +184,8 @@ struct NewVMStudioView: View {
         cfg.tpmEnabled = tpmEnabled
         cfg.secureBootEnabled = secureBootEnabled
         cfg.audioEnabled = audioEnabled
+        cfg.displayAdapter = displayAdapter
+        cfg.useSafeTCIEngine = useSafeTCIEngine
 
         if let isoURL {
             let accessing = isoURL.startAccessingSecurityScopedResource()

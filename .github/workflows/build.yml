@@ -86,8 +86,26 @@ jobs:
 
       - name: Stage ARM64 QEMU/SPICE/SWTPM sysroot
         run: |
-          chmod +x scripts/stage_sysroot.sh scripts/package_ipa.sh
+          chmod +x scripts/stage_sysroot.sh scripts/stage_tci.sh scripts/package_ipa.sh
           ./scripts/stage_sysroot.sh utm/sysroot-ios-arm64
+
+      - name: Restore TCI framework cache
+        id: cache-tci
+        uses: actions/cache/restore@v4
+        with:
+          path: Vendor/TCI-Cache
+          key: qemu-aarch64-tci-${{ env.UTM_REF }}-v1
+
+      - name: Stage No-JIT TCI framework (qemu-aarch64-tci.framework)
+        run: |
+          ./scripts/stage_tci.sh "${{ env.UTM_REF }}" "Vendor/Sysroot/Frameworks" "Vendor/TCI-Cache"
+
+      - name: Save TCI framework cache
+        if: steps.cache-tci.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: Vendor/TCI-Cache
+          key: qemu-aarch64-tci-${{ env.UTM_REF }}-v1
 
       - name: Fetch and patch StikJIT ${{ env.STIKJIT_REF }}
         run: |

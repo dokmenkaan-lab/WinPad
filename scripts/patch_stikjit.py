@@ -140,4 +140,80 @@ for script_rel in ("Scripts/legacy.js", "Scripts/universal.js"):
         "    }",
     )
 
+# 3. Fix TXM detection on iOS/iPadOS 26 & 27 (backport StikDebug ef5e962 + .appex sandbox fix)
+_stik_root = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("Vendor/StikJIT-src")
+txm_path = _stik_root / "Sources" / "ProcessInfo+TXM.swift"
+if txm_path.exists():
+    txm_text = txm_path.read_text(encoding="utf-8")
+    if "import Darwin" not in txm_text:
+        txm_text = "import Darwin\n" + txm_text
+    if "winpad_ios27_txm_patch" not in txm_text:
+        target_guard = "guard memoryMap != 0 else { return .unknown }"
+        if target_guard not in txm_text:
+            raise SystemExit(f"Expected '{target_guard}' in {txm_path}")
+        txm_hardware_patch = """// winpad_ios27_txm_patch: IODeviceTree:/chosen/memory-map breaks on iOS 26/27 and inside .appex sandboxes
+        if let hardwareTXM = Self.winpadKnownHardwareTXMStatus() {
+            return hardwareTXM
+        }
+        guard memoryMap != 0 else { return .unknown }"""
+        txm_text = txm_text.replace(target_guard, txm_hardware_patch, 1)
+
+        # Inject fileprivate helper in a same-file ProcessInfo extension (safe regardless of enum placement)
+        helper_method = """
+extension ProcessInfo {
+    fileprivate static func winpadKnownHardwareTXMStatus() -> TXMStatus? {
+        #if targetEnvironment(simulator)
+        return .absent
+        #else
+        var systemInfo = utsname()
+        uname(&systemInfo)
+        let hardware = withUnsafePointer(to: &systemInfo.machine) { ptr in
+            ptr.withMemoryRebound(to: CChar.self, capacity: Int(_SYS_NAMELEN)) {
+                String(cString: $0)
+            }
+        }
+        let osVersion = ProcessInfo.processInfo.operatingSystemVersion
+        if osVersion.majorVersion >= 27 {
+            if hardware == "iPad8,11" || hardware == "iPad8,12" {
+                return .absent
+            }
+            if hardware.hasPrefix("iPad") || hardware.hasPrefix("iPhone") {
+                return .present
+            }
+        } else if osVersion.majorVersion == 26 {
+            func parsePair(_ prefix: String) -> (Int, Int)? {
+                guard hardware.hasPrefix(prefix) else { return nil }
+                let rest = hardware.dropFirst(prefix.count)
+                let parts = rest.split(separator: ",")
+                guard parts.count == 2,
+                      let major = Int(parts[0]),
+                      let minor = Int(parts[1]) else {
+                    return nil
+                }
+                return (major, minor)
+            }
+            if let pair = parsePair("iPad"), pair >= (14, 5) {
+                return .present
+            }
+            if let pair = parsePair("iPhone"), pair >= (14, 2) {
+                return .present
+            }
+        }
+        return nil
+        #endif
+    }
+}
+"""
+        import re as _re
+        if "enum TXMStatus" not in txm_text and "-> TXMStatus" not in txm_text:
+            m = _re.search(r"(?:->|:)\s*([A-Za-z0-9_.]+)\s*\{[^}]*return\s+\.unknown", txm_text, _re.DOTALL)
+            if m:
+                inferred_type = m.group(1).strip().rstrip("?")
+                helper_method = helper_method.replace("-> TXMStatus?", f"-> {inferred_type}?")
+        txm_text = txm_text.rstrip() + "\n" + helper_method
+    txm_path.write_text(txm_text, encoding="utf-8")
+    print("Patched ProcessInfo+TXM.swift for iOS/iPadOS 26 & 27 TXM detection.")
+else:
+    print(f"Warning: {txm_path} not found.")
+
 print("StikJIT patches applied successfully.")

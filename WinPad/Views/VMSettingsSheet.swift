@@ -29,6 +29,7 @@ struct VMSettingsSheet: View {
                     Button {
                         vm.ramMB = profile.recommendedRAMMB
                         vm.cpuCores = profile.recommendedCores
+                        vm.displayAdapter = .virtioRamfb
                     } label: {
                         Label(
                             "Use Recommended for \(profile.displayName) (\(profile.recommendedRAMMB) MB · \(profile.recommendedCores) Cores)",
@@ -47,8 +48,8 @@ struct VMSettingsSheet: View {
                                 get: { Double(vm.ramMB) },
                                 set: { vm.ramMB = Int($0) }
                             ),
-                            in: 2048...Double(max(profile.sliderMaxRAMMB, vm.ramMB)),
-                            step: 512
+                            in: 1024...Double(max(profile.sliderMaxRAMMB, vm.ramMB)),
+                            step: 256
                         )
                         if vm.ramMB > profile.safeMaxRAMMB {
                             Text("Above \(profile.safeMaxRAMMB) MB safe limit on \(profile.physicalMemoryGB) GB device.")
@@ -57,6 +58,15 @@ struct VMSettingsSheet: View {
                         }
                     }
                     Stepper("CPU Cores: \(vm.cpuCores)", value: $vm.cpuCores, in: 2...profile.maxSliderCores)
+                    Picker("Display Adapter", selection: $vm.displayAdapter) {
+                        ForEach(WinPadDisplayAdapter.allCases) { adapter in
+                            Text(adapter.title).tag(adapter)
+                        }
+                    }
+                    Text(vm.displayAdapter.shortNote)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Toggle("Safe TCI Engine (Bypass JIT)", isOn: $vm.useSafeTCIEngine)
                     Toggle("TPM 2.0 (swtpm)", isOn: $vm.tpmEnabled)
                     Toggle("UEFI Secure Boot", isOn: $vm.secureBootEnabled)
                     Toggle("Audio (SPICE HDA)", isOn: $vm.audioEnabled)
