@@ -141,34 +141,38 @@ for script_rel in ("Scripts/legacy.js", "Scripts/universal.js"):
     )
 
 # 3. Fix TXM detection on iOS/iPadOS 26 & 27 (backport StikDebug ef5e962 + .appex sandbox fix)
-_stik_root = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("Vendor/StikJIT-src")
+import sys as _sys
+from pathlib import Path as _Path
+
+_stik_root = _Path(_sys.argv[1]) if len(_sys.argv) > 1 else _Path("Vendor/StikJIT-src")
 txm_path = _stik_root / "Sources" / "ProcessInfo+TXM.swift"
 if txm_path.exists():
     txm_text = txm_path.read_text(encoding="utf-8")
     if "import Darwin" not in txm_text:
         txm_text = "import Darwin\n" + txm_text
     if "winpad_ios27_txm_patch" not in txm_text:
-        target_guard = "guard memoryMap != 0 else { return .unknown }"
-        if target_guard not in txm_text:
-            raise SystemExit(f"Expected '{target_guard}' in {txm_path}")
-        txm_hardware_patch = """// winpad_ios27_txm_patch: IODeviceTree:/chosen/memory-map breaks on iOS 26/27 and inside .appex sandboxes
-        if let hardwareTXM = Self.winpadKnownHardwareTXMStatus() {
+        target_anchor = 'let memoryMap = IORegistryEntryFromPath(kIOMainPortDefault, "IODeviceTree:/chosen/memory-map")'
+        if target_anchor not in txm_text:
+            raise SystemExit(f"Expected '{target_anchor}' in {txm_path}")
+        txm_hardware_patch = f"""// winpad_ios27_txm_patch: IODeviceTree:/chosen/memory-map breaks on iOS 26/27 and inside .appex sandboxes
+        if let hardwareTXM = ProcessInfo.winpadKnownHardwareTXMStatus() {{
             return hardwareTXM
-        }
-        guard memoryMap != 0 else { return .unknown }"""
-        txm_text = txm_text.replace(target_guard, txm_hardware_patch, 1)
+        }}
+        {target_anchor}"""
+        txm_text = txm_text.replace(target_anchor, txm_hardware_patch, 1)
 
-        # Inject fileprivate helper in a same-file ProcessInfo extension (safe regardless of enum placement)
+        # Inject fileprivate helper in a same-file ProcessInfo extension
         helper_method = """
 extension ProcessInfo {
-    fileprivate static func winpadKnownHardwareTXMStatus() -> TXMStatus? {
+    fileprivate static func winpadKnownHardwareTXMStatus() -> TXMPresence? {
         #if targetEnvironment(simulator)
         return .absent
         #else
         var systemInfo = utsname()
-        uname(&systemInfo)
+        guard uname(&systemInfo) == 0 else { return nil }
+        let machineSize = MemoryLayout.size(ofValue: systemInfo.machine)
         let hardware = withUnsafePointer(to: &systemInfo.machine) { ptr in
-            ptr.withMemoryRebound(to: CChar.self, capacity: Int(_SYS_NAMELEN)) {
+            ptr.withMemoryRebound(to: CChar.self, capacity: machineSize) {
                 String(cString: $0)
             }
         }
@@ -204,12 +208,6 @@ extension ProcessInfo {
     }
 }
 """
-        import re as _re
-        if "enum TXMStatus" not in txm_text and "-> TXMStatus" not in txm_text:
-            m = _re.search(r"(?:->|:)\s*([A-Za-z0-9_.]+)\s*\{[^}]*return\s+\.unknown", txm_text, _re.DOTALL)
-            if m:
-                inferred_type = m.group(1).strip().rstrip("?")
-                helper_method = helper_method.replace("-> TXMStatus?", f"-> {inferred_type}?")
         txm_text = txm_text.rstrip() + "\n" + helper_method
     txm_path.write_text(txm_text, encoding="utf-8")
     print("Patched ProcessInfo+TXM.swift for iOS/iPadOS 26 & 27 TXM detection.")
