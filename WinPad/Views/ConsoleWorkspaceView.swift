@@ -100,7 +100,7 @@ struct ConsoleWorkspaceView: View {
                     .foregroundStyle(.white)
                 Text(statusHeadline(elapsed: elapsed, isSlow: isSlow))
                     .font(.caption)
-                    .foregroundStyle(isSlow ? WinPadTheme.warning : .secondary)
+                    .foregroundStyle(isSlow ? WinPadTheme.warning : Color.secondary)
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 4) {
@@ -267,7 +267,7 @@ struct ConsoleWorkspaceView: View {
             ScrollView {
                 Text(serialEmpty ? placeholder : store.serialConsoleText)
                     .font(.system(.caption2, design: .monospaced))
-                    .foregroundStyle(serialEmpty ? .secondary : .green)
+                    .foregroundStyle(serialEmpty ? Color.secondary : Color.green)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
             }
