@@ -99,9 +99,10 @@ final class WinPadJITManager: ObservableObject {
         return false
         #else
         var systemInfo = utsname()
-        uname(&systemInfo)
+        guard uname(&systemInfo) == 0 else { return nil }
+        let machineSize = MemoryLayout.size(ofValue: systemInfo.machine)
         let hardware = withUnsafePointer(to: &systemInfo.machine) { ptr in
-            ptr.withMemoryRebound(to: CChar.self, capacity: Int(_SYS_NAMEN)) {
+            ptr.withMemoryRebound(to: CChar.self, capacity: machineSize) {
                 String(cString: $0)
             }
         }

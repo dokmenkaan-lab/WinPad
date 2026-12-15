@@ -64,218 +64,249 @@ struct ConsoleWorkspaceView: View {
     }
 
     private var bootAndRecoveryStage: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            let elapsed = Int(max(0, context.date.timeIntervalSince(store.bootStartedAt ?? context.date)))
-            let isSlowToShowVideo = !hasActiveGuestVideo && elapsed >= 15
+        ZStack {
+            Color(red: 0.05, green: 0.06, blue: 0.09)
+                .ignoresSafeArea()
 
-            ZStack {
-                Color(red: 0.05, green: 0.06, blue: 0.09)
-                    .ignoresSafeArea()
-
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        Spacer(minLength: 52)
-
-                        HStack(spacing: 12) {
-                            WinPadLogoMark(size: 44)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(store.activeConfig?.name ?? "Windows 11 ARM64")
-                                    .font(.headline)
-                                    .foregroundStyle(.white)
-                                Text(statusHeadline(elapsed: elapsed, isSlow: isSlowToShowVideo))
-                                    .font(.caption)
-                                    .foregroundStyle(isSlowToShowVideo ? WinPadTheme.warning : .secondary)
-                            }
-                            Spacer()
-                            VStack(alignment: .trailing, spacing: 4) {
-                                engineBadge
-                                Text("\(elapsed)s")
-                                    .font(.system(.caption, design: .monospaced))
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .padding(14)
-                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
-
-                        if let adjustment = store.runtimeAdjustmentNote {
-                            Text(adjustment)
-                                .font(.caption)
-                                .foregroundStyle(WinPadTheme.warning)
-                                .padding(12)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(WinPadTheme.warning.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        }
-
-                        // Primary bypass & recovery controls
-                        VStack(alignment: .leading, spacing: 10) {
-                            HStack {
-                                Label(
-                                    hasActiveGuestVideo ? "Display Stage Controls" : "Display Bypass & Boot Recovery",
-                                    systemImage: "wrench.and.screwdriver.fill"
-                                )
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.white)
-                                Spacer()
-                                if let adapter = store.activeConfig?.displayAdapter {
-                                    Text(adapter.rawValue)
-                                        .font(.system(.caption2, design: .monospaced))
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 155), spacing: 10)], spacing: 10) {
-                                recoveryButton(
-                                    title: forceDiagnosticsOverlay ? "Return to Display" : "Bypass Waiting Screen",
-                                    subtitle: "Show live framebuffer directly",
-                                    icon: "eye.fill",
-                                    tint: WinPadTheme.accent
-                                ) {
-                                    bypassWaitingOverlay = true
-                                    forceDiagnosticsOverlay = false
-                                }
-
-                                recoveryButton(
-                                    title: "Send Wake / ISO Key",
-                                    subtitle: "Presses Space, Enter & Esc",
-                                    icon: "keyboard",
-                                    tint: .cyan
-                                ) {
-                                    controllerRef?.tapKey(0x39) // Space
-                                    controllerRef?.tapKey(0x1C) // Enter
-                                    controllerRef?.tapKey(0x01) // Esc
-                                }
-
-                                if !store.activeSessionUsesTCI {
-                                    recoveryButton(
-                                        title: "Bypass JIT -> Safe TCI",
-                                        subtitle: "Boot No-JIT engine immediately",
-                                        icon: "tortoise.fill",
-                                        tint: .teal
-                                    ) {
-                                        Task {
-                                            await store.relaunchActiveVM(jitManager: jitManager) { cfg in
-                                                cfg.useSafeTCIEngine = true
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Menu {
-                                    ForEach(WinPadDisplayAdapter.allCases) { adapter in
-                                        Button {
-                                            Task {
-                                                await store.relaunchActiveVM(jitManager: jitManager) { cfg in
-                                                    cfg.displayAdapter = adapter
-                                                }
-                                            }
-                                        } label: {
-                                            if store.activeConfig?.displayAdapter == adapter {
-                                                Label(adapter.title, systemImage: "checkmark")
-                                            } else {
-                                                Text(adapter.title)
-                                            }
-                                        }
-                                    }
-                                    Divider()
-                                    Button("Safe Mode (No TPM / Secure Boot)") {
-                                        Task {
-                                            await store.relaunchActiveVM(jitManager: jitManager) { cfg in
-                                                cfg.tpmEnabled = false
-                                                cfg.secureBootEnabled = false
-                                                cfg.displayAdapter = .ramfb
-                                            }
-                                        }
-                                    }
-                                } label: {
-                                    HStack(spacing: 10) {
-                                        Image(systemName: "display")
-                                            .font(.body.weight(.semibold))
-                                            .foregroundStyle(WinPadTheme.warning)
-                                            .frame(width: 24)
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text("Switch Display & Reboot")
-                                                .font(.caption.weight(.semibold))
-                                                .foregroundStyle(.white)
-                                                .lineLimit(1)
-                                            Text("RamFB / VirtIO / Safe Mode")
-                                                .font(.caption2)
-                                                .foregroundStyle(.secondary)
-                                                .lineLimit(1)
-                                        }
-                                        Spacer()
-                                    }
-                                    .padding(10)
-                                    .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
-                                }
-                            }
-                        }
-                        .padding(14)
-                        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.1), lineWidth: 1))
-
-                        // Live UEFI Serial & QEMU Log inspector
-                        VStack(alignment: .leading, spacing: 10) {
-                            Picker("Console Source", selection: $selectedTab) {
-                                ForEach(WinPadDiagnosticsTab.allCases) { tab in
-                                    Text(tab.rawValue).tag(tab)
-                                }
-                            }
-                            .pickerStyle(.segmented)
-
-                            if selectedTab == .serial {
-                                ScrollView {
-                                    Text(store.serialConsoleText.isEmpty ? "Waiting for EDK2 UEFI PL011 serial output on com.utmapp.terminal.0…\n(If silent under TXM JIT after ~15s, use 'Bypass JIT -> Safe TCI' above or verify LocalDevVPN.)" : store.serialConsoleText)
-                                        .font(.system(.caption2, design: .monospaced))
-                                        .foregroundStyle(store.serialConsoleText.isEmpty ? .secondary : .green)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .textSelection(.enabled)
-                                }
-                                .frame(minHeight: 160, maxHeight: 240)
-                                .padding(10)
-                                .background(Color.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-
-                                HStack(spacing: 8) {
-                                    TextField("Send UEFI serial command (e.g. exit)...", text: $serialCommandInput)
-                                        .textFieldStyle(.roundedBorder)
-                                        .font(.caption)
-                                        .autocorrectionDisabled()
-                                        .textInputAutocapitalization(.never)
-                                    Button("Send") {
-                                        store.sendSerialInput(serialCommandInput + "\r\n")
-                                        serialCommandInput = ""
-                                    }
-                                    .buttonStyle(.borderedProminent)
-                                    .font(.caption)
-                                    Button("Enter") {
-                                        store.sendSerialInput("\r\n")
-                                    }
-                                    .buttonStyle(.bordered)
-                                    .font(.caption)
-                                }
-                            } else {
-                                ScrollView {
-                                    Text(store.vmConsoleLogs.joined(separator: "\n"))
-                                        .font(.system(.caption2, design: .monospaced))
-                                        .foregroundStyle(.secondary)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .textSelection(.enabled)
-                                }
-                                .frame(minHeight: 160, maxHeight: 240)
-                                .padding(10)
-                                .background(Color.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            }
-                        }
-                        .padding(14)
-                        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.1), lineWidth: 1))
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 24)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Spacer(minLength: 52)
+                    elapsedHeaderContainer
+                    runtimeAdjustmentBanner
+                    recoveryControlsCard
+                    diagnosticsLogCard
                 }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 24)
             }
         }
+    }
+
+    private var elapsedHeaderContainer: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let start = store.bootStartedAt ?? context.date
+            let elapsed = Int(max(0, context.date.timeIntervalSince(start)))
+            let isSlow = !hasActiveGuestVideo && elapsed >= 15
+            bootHeaderCard(elapsed: elapsed, isSlow: isSlow)
+        }
+    }
+
+    private func bootHeaderCard(elapsed: Int, isSlow: Bool) -> some View {
+        HStack(spacing: 12) {
+            WinPadLogoMark(size: 44)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(store.activeConfig?.name ?? "Windows 11 ARM64")
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                Text(statusHeadline(elapsed: elapsed, isSlow: isSlow))
+                    .font(.caption)
+                    .foregroundStyle(isSlow ? WinPadTheme.warning : .secondary)
+            }
+            Spacer()
+            VStack(alignment: .trailing, spacing: 4) {
+                engineBadge
+                Text("\(elapsed)s")
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(14)
+        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+    }
+
+    @ViewBuilder
+    private var runtimeAdjustmentBanner: some View {
+        if let adjustment = store.runtimeAdjustmentNote {
+            Text(adjustment)
+                .font(.caption)
+                .foregroundStyle(WinPadTheme.warning)
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(WinPadTheme.warning.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+    }
+
+    private var recoveryControlsCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label(
+                    hasActiveGuestVideo ? "Display Stage Controls" : "Display Bypass & Boot Recovery",
+                    systemImage: "wrench.and.screwdriver.fill"
+                )
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+                Spacer()
+                if let adapter = store.activeConfig?.displayAdapter {
+                    Text(adapter.rawValue)
+                        .font(.system(.caption2, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 155), spacing: 10)], spacing: 10) {
+                recoveryButton(
+                    title: forceDiagnosticsOverlay ? "Return to Display" : "Bypass Waiting Screen",
+                    subtitle: "Show live framebuffer directly",
+                    icon: "eye.fill",
+                    tint: WinPadTheme.accent
+                ) {
+                    bypassWaitingOverlay = true
+                    forceDiagnosticsOverlay = false
+                }
+
+                recoveryButton(
+                    title: "Send Wake / ISO Key",
+                    subtitle: "Presses Space, Enter & Esc",
+                    icon: "keyboard",
+                    tint: .cyan
+                ) {
+                    controllerRef?.tapKey(0x39)
+                    controllerRef?.tapKey(0x1C)
+                    controllerRef?.tapKey(0x01)
+                }
+
+                if !store.activeSessionUsesTCI {
+                    recoveryButton(
+                        title: "Bypass JIT -> Safe TCI",
+                        subtitle: "Boot No-JIT engine immediately",
+                        icon: "tortoise.fill",
+                        tint: .teal
+                    ) {
+                        Task {
+                            await store.relaunchActiveVM(jitManager: jitManager) { cfg in
+                                cfg.useSafeTCIEngine = true
+                            }
+                        }
+                    }
+                }
+
+                displaySwitchMenu
+            }
+        }
+        .padding(14)
+        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.1), lineWidth: 1))
+    }
+
+    private var displaySwitchMenu: some View {
+        Menu {
+            ForEach(WinPadDisplayAdapter.allCases) { adapter in
+                Button {
+                    Task {
+                        await store.relaunchActiveVM(jitManager: jitManager) { cfg in
+                            cfg.displayAdapter = adapter
+                        }
+                    }
+                } label: {
+                    if store.activeConfig?.displayAdapter == adapter {
+                        Label(adapter.title, systemImage: "checkmark")
+                    } else {
+                        Text(adapter.title)
+                    }
+                }
+            }
+            Divider()
+            Button("Safe Mode (No TPM / Secure Boot)") {
+                Task {
+                    await store.relaunchActiveVM(jitManager: jitManager) { cfg in
+                        cfg.tpmEnabled = false
+                        cfg.secureBootEnabled = false
+                        cfg.displayAdapter = .ramfb
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "display")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(WinPadTheme.warning)
+                    .frame(width: 24)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Switch Display & Reboot")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    Text("RamFB / VirtIO / Safe Mode")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer()
+            }
+            .padding(10)
+            .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+        }
+    }
+
+    private var diagnosticsLogCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Picker("Console Source", selection: $selectedTab) {
+                ForEach(WinPadDiagnosticsTab.allCases) { tab in
+                    Text(tab.rawValue).tag(tab)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            if selectedTab == .serial {
+                serialLogPanel
+            } else {
+                qemuLogPanel
+            }
+        }
+        .padding(14)
+        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.1), lineWidth: 1))
+    }
+
+    private var serialLogPanel: some View {
+        VStack(spacing: 8) {
+            let serialEmpty = store.serialConsoleText.isEmpty
+            let placeholder = "Waiting for EDK2 UEFI PL011 serial output on com.utmapp.terminal.0…\n(If silent under TXM JIT after ~15s, use 'Bypass JIT -> Safe TCI' above or verify LocalDevVPN.)"
+            ScrollView {
+                Text(serialEmpty ? placeholder : store.serialConsoleText)
+                    .font(.system(.caption2, design: .monospaced))
+                    .foregroundStyle(serialEmpty ? .secondary : .green)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+            }
+            .frame(minHeight: 160, maxHeight: 240)
+            .padding(10)
+            .background(Color.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+            HStack(spacing: 8) {
+                TextField("Send UEFI serial command (e.g. exit)...", text: $serialCommandInput)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.caption)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                Button("Send") {
+                    store.sendSerialInput(serialCommandInput + "\r\n")
+                    serialCommandInput = ""
+                }
+                .buttonStyle(.borderedProminent)
+                .font(.caption)
+                Button("Enter") {
+                    store.sendSerialInput("\r\n")
+                }
+                .buttonStyle(.bordered)
+                .font(.caption)
+            }
+        }
+    }
+
+    private var qemuLogPanel: some View {
+        ScrollView {
+            Text(store.vmConsoleLogs.joined(separator: "\n"))
+                .font(.system(.caption2, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
+        }
+        .frame(minHeight: 160, maxHeight: 240)
+        .padding(10)
+        .background(Color.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private func statusHeadline(elapsed: Int, isSlow: Bool) -> String {
