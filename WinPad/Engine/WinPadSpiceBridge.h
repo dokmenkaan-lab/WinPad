@@ -9,6 +9,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @protocol WinPadSpiceDisplayDelegate <NSObject>
 - (void)spiceBridgeDidCreateDisplay:(CSDisplay *)display NS_SWIFT_NAME(spiceBridgeDidCreateDisplay(_:));
+- (void)spiceBridgeDidUpdateDisplay:(CSDisplay *)display NS_SWIFT_NAME(spiceBridgeDidUpdateDisplay(_:));
 - (void)spiceBridgeDidDestroyDisplay:(CSDisplay *)display NS_SWIFT_NAME(spiceBridgeDidDestroyDisplay(_:));
 - (void)spiceBridgeDidCreateInput:(CSInput *)input NS_SWIFT_NAME(spiceBridgeDidCreateInput(_:));
 - (void)spiceBridgeDidDestroyInput:(CSInput *)input NS_SWIFT_NAME(spiceBridgeDidDestroyInput(_:));

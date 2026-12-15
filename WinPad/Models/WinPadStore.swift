@@ -15,6 +15,10 @@ final class WinPadStore: ObservableObject {
     @Published private(set) var serialConsoleText: String = ""
     @Published private(set) var bootStartedAt: Date?
     @Published private(set) var activeSessionUsesTCI: Bool = false
+    @Published private(set) var displayFrameCount: Int = 0
+    @Published private(set) var displayResolutionText: String = "Idle"
+    @Published private(set) var qmpExecutionStatus: String = "Idle"
+    @Published private(set) var qemuRawOutputLines: [String] = []
     @Published var showWorkspace: Bool = false
     @Published private(set) var lastUnexpectedExitReport: String?
     @Published private(set) var runtimeAdjustmentNote: String?
@@ -24,6 +28,8 @@ final class WinPadStore: ObservableObject {
     private var swtpmRunner: WinPadQEMURunner?
     private var spiceBridge: WinPadSpiceBridge?
     private var delegateProxy: VMDelegateProxy?
+    private var qemuLogTailTask: Task<Void, Never>?
+    private var qemuLogReadOffset: UInt64 = 0
     private var activeScopedURLs: [URL] = []
     private var activeSocketURLs: [URL] = []
 
@@ -192,8 +198,12 @@ final class WinPadStore: ObservableObject {
         lastJITManager = jitManager
         activeVMID = config.id
         vmConsoleLogs.removeAll()
+        qemuRawOutputLines.removeAll()
         serialConsoleText = ""
         bootStartedAt = Date()
+        displayFrameCount = 0
+        displayResolutionText = "Waiting for SPICE..."
+        qmpExecutionStatus = "Preparing..."
         lastUnexpectedExitReport = nil
         runtimeAdjustmentNote = nil
         startBootLog(for: config)
@@ -313,15 +323,19 @@ final class WinPadStore: ObservableObject {
             self.delegateProxy = proxy
             self.qemuVM = qemu
 
+            startQEMULogTailer()
+            qmpExecutionStatus = "Launching QEMU..."
             appendBootLog("Starting QEMUVirtualMachine...")
             try await qemu.start(launcher: runner, interface: bridge)
             appendBootLog("QMP connected cleanly.")
+            qmpExecutionStatus = "QMP Connected"
             if let sharedURL {
                 bridge.setSharedDirectoryURL(sharedURL, readOnly: false)
             }
             if let monitor = await qemu.monitor {
                 appendBootLog("Sending QMP cont to start guest execution...")
                 try await monitor.continueBoot()
+                qmpExecutionStatus = "Running (cont sent)"
             }
 
             var updated = config
@@ -331,6 +345,13 @@ final class WinPadStore: ObservableObject {
             appendBootLog("Windows 11 VM is running.")
             vmState = .running
             showWorkspace = true
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 1_200_000_000)
+                guard let self, self.vmState == .running, let qemu = self.qemuVM else { return }
+                if !self.qmpExecutionStatus.contains("RESUME"), let monitor = await qemu.monitor {
+                    try? await monitor.qemuResume()
+                }
+            }
         } catch {
             appendBootLog("Boot error: \(error.localizedDescription)")
             cleanupSession()
@@ -350,7 +371,20 @@ final class WinPadStore: ObservableObject {
     func resetVM() async {
         guard vmState == .running, let qemuVM else { return }
         if let monitor = await qemuVM.monitor {
+            appendBootLog("Sending QMP system_reset...")
             try? await monitor.qemuReset()
+        }
+    }
+
+    func recordDisplayUpdate(_ display: CSDisplay) {
+        displayFrameCount += 1
+        let size = display.displaySize
+        if size.width > 0 && size.height > 0 {
+            let text = "\(Int(size.width))x\(Int(size.height))"
+            if displayResolutionText != text {
+                displayResolutionText = text
+                appendBootLog("Display geometry updated: \(text)")
+            }
         }
     }
 
@@ -428,7 +462,64 @@ final class WinPadStore: ObservableObject {
 
     // MARK: - Helpers
 
+    private func startQEMULogTailer() {
+        qemuLogTailTask?.cancel()
+        qemuLogReadOffset = 0
+        qemuLogTailTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                self?.pollQEMULogFile()
+                try? await Task.sleep(nanoseconds: 900_000_000)
+            }
+        }
+    }
+
+    private func stopQEMULogTailer() {
+        qemuLogTailTask?.cancel()
+        qemuLogTailTask = nil
+        pollQEMULogFile()
+    }
+
+    private func pollQEMULogFile() {
+        guard let handle = try? FileHandle(forReadingFrom: qemuOutputLogURL) else { return }
+        defer { try? handle.close() }
+        do {
+            let endOffset = try handle.seekToEnd()
+            guard endOffset > qemuLogReadOffset else { return }
+            try handle.seek(toOffset: qemuLogReadOffset)
+            let data = try handle.readToEnd() ?? Data()
+            qemuLogReadOffset = endOffset
+            guard let chunk = String(data: data, encoding: .utf8), !chunk.isEmpty else { return }
+            let lines = chunk
+                .components(separatedBy: .newlines)
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            guard !lines.isEmpty else { return }
+            for line in lines {
+                if line.contains("event = RESUME") {
+                    qmpExecutionStatus = "Running (QMP RESUME)"
+                } else if line.contains("event = STOP") {
+                    qmpExecutionStatus = "Paused (QMP STOP)"
+                } else if line.contains("event = RESET") {
+                    qmpExecutionStatus = "Guest Resetting"
+                } else if line.localizedCaseInsensitiveContains("qemu_init returned 0") {
+                    qmpExecutionStatus = "QEMU Initialized"
+                } else if line.localizedCaseInsensitiveContains("error")
+                    || line.localizedCaseInsensitiveContains("fatal")
+                    || line.localizedCaseInsensitiveContains("mprotect") {
+                    appendBootLog("QEMU: \(line)")
+                }
+            }
+            qemuRawOutputLines.append(contentsOf: lines)
+            if qemuRawOutputLines.count > 200 {
+                qemuRawOutputLines.removeFirst(qemuRawOutputLines.count - 200)
+            }
+        } catch {
+            // Ignore transient file read errors while QEMULogging writes.
+        }
+    }
+
     private func cleanupSession() {
+        stopQEMULogTailer()
         spiceBridge?.disconnect()
         spiceBridge = nil
         qemuVM = nil
@@ -438,6 +529,9 @@ final class WinPadStore: ObservableObject {
         dynamicResolutionSupported = false
         bootStartedAt = nil
         activeSessionUsesTCI = false
+        displayFrameCount = 0
+        displayResolutionText = "Idle"
+        qmpExecutionStatus = "Stopped"
         for sock in activeSocketURLs {
             try? FileManager.default.removeItem(at: sock)
         }
@@ -628,7 +722,7 @@ final class WinPadStore: ObservableObject {
             "-machine", "virt,virtualization=on,gic-version=3",
             "-accel", useTCI ? "tcg,tb-size=\(tbSizeMB)" : "tcg,tb-size=\(tbSizeMB),split-wx=on",
             "-drive", "if=pflash,format=raw,unit=0,file.filename=\(uefiCode.path),file.locking=off,readonly=on",
-            "-drive", "if=pflash,unit=1,file.filename=\(efiVarsURL(for: config.id).path),file.locking=off",
+            "-drive", "if=pflash,format=raw,unit=1,file.filename=\(efiVarsURL(for: config.id).path),file.locking=off",
             "-m", "\(effectiveRAMMB)",
             "-chardev", "spiceport,id=term0,name=com.utmapp.terminal.0",
             "-serial", "chardev:term0",
@@ -704,7 +798,16 @@ final class WinPadStore: ObservableObject {
         }
 
         func spiceBridgeDidCreateDisplay(_ display: CSDisplay) {
-            Task { @MainActor in store?.activeDisplay = display }
+            Task { @MainActor in
+                store?.activeDisplay = display
+                store?.recordDisplayUpdate(display)
+            }
+        }
+
+        func spiceBridgeDidUpdateDisplay(_ display: CSDisplay) {
+            Task { @MainActor in
+                store?.recordDisplayUpdate(display)
+            }
         }
 
         func spiceBridgeDidDestroyDisplay(_ display: CSDisplay) {

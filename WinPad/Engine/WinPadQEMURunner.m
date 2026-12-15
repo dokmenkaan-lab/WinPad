@@ -134,9 +134,17 @@ static void *winpad_thread_entry(void *ctx) {
                 sWinPadHasInitializedTciQemu = YES;
             }
             ret = self->_qemuInit((int)(count + 1), (const char **)argv, (const char **)environ);
+            if (self.logging) {
+                [self.logging writeLine:[NSString stringWithFormat:@"[WinPad] qemu_init returned %d\n", ret]];
+            }
             if (ret == 0) {
                 self->_qemuMainLoop();
                 self->_qemuCleanup();
+                if (self.logging) {
+                    [self.logging writeLine:@"[WinPad] qemu_main_loop exited normally.\n"];
+                }
+            } else {
+                self.lastErrorLine = [NSString stringWithFormat:@"QEMU failed during initialization (qemu_init exit code %d).", ret];
             }
         } else {
             ret = self->_swtpmMain((int)(count + 1), (const char **)argv, "swtpm", "socket");
@@ -220,6 +228,8 @@ static void *winpad_thread_entry(void *ctx) {
 
     pthread_attr_t attr;
     pthread_attr_init(&attr);
+    // Secondary pthreads on iOS default to 512 KB stack; give QEMU/TCG/TCI/coroutines an 8 MB stack matching main thread.
+    pthread_attr_setstacksize(&attr, 8 * 1024 * 1024);
     pthread_attr_set_qos_class_np(&attr, QOS_CLASS_USER_INTERACTIVE, 0);
     int rc = pthread_create(&thread, &attr, winpad_thread_entry, (__bridge_retained void *)self);
     pthread_attr_destroy(&attr);

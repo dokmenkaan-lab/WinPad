@@ -137,7 +137,11 @@
 }
 
 - (void)spiceDisplayUpdated:(CSConnection *)connection display:(CSDisplay *)display {
-    // Metal renderer observes framebuffer updates directly.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (self.primaryDisplay == display || (self.primaryDisplay == nil && display.isPrimaryDisplay)) {
+            [self.displayDelegate spiceBridgeDidUpdateDisplay:display];
+        }
+    });
 }
 
 - (void)spiceDisplayDestroyed:(CSConnection *)connection display:(CSDisplay *)display {

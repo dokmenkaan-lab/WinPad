@@ -41,6 +41,10 @@ final class WinPadDisplayController: UIViewController, UIKeyInput {
     private var hasDetectedGuestVideo = false
     private var placeholderProbeTimer: Timer?
 
+    private var lastAppliedDrawableSize: CGSize = .zero
+    private var lastAppliedGuestSize: CGSize = .zero
+    private var hasRenderedNonZeroDrawable = false
+
     override var canBecomeFirstResponder: Bool { true }
     var hasText: Bool { false }
 
@@ -51,9 +55,8 @@ final class WinPadDisplayController: UIViewController, UIKeyInput {
         view.backgroundColor = .black
 
         mtkView.translatesAutoresizingMaskIntoConstraints = false
-        mtkView.frame = view.bounds
-        mtkView.drawableSize = view.bounds.size
         mtkView.device = MTLCreateSystemDefaultDevice()
+        mtkView.autoResizeDrawable = true
         mtkView.framebufferOnly = true
         mtkView.preferredFramesPerSecond = 60
         view.addSubview(mtkView)
@@ -76,6 +79,12 @@ final class WinPadDisplayController: UIViewController, UIKeyInput {
         attachDisplay(oldValue: nil)
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        updateViewportTransform()
+        evaluateDisplayActivity()
+    }
+
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         updateViewportTransform()
@@ -83,6 +92,10 @@ final class WinPadDisplayController: UIViewController, UIKeyInput {
 
     private func attachDisplay(oldValue: CSDisplay?) {
         guard isViewLoaded, let renderer else { return }
+        if let display, oldValue === display, displaySizeObservation != nil {
+            updateViewportTransform()
+            return
+        }
         if let oldValue, oldValue !== display {
             oldValue.removeRenderer(renderer)
         }
@@ -119,7 +132,7 @@ final class WinPadDisplayController: UIViewController, UIKeyInput {
     private func startPlaceholderProbeIfNeeded() {
         placeholderProbeTimer?.invalidate()
         guard display != nil, !hasDetectedGuestVideo else { return }
-        placeholderProbeTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+        placeholderProbeTimer = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: true) { [weak self] _ in
             self?.evaluateDisplayActivity()
         }
     }
@@ -133,15 +146,10 @@ final class WinPadDisplayController: UIViewController, UIKeyInput {
         guard guestSize.width > 0, guestSize.height > 0 else {
             return
         }
-        // Any mode change away from QEMU's hardcoded 640x480 placeholder canvas proves guest video output is active.
-        if abs(guestSize.width - 640) > 1 || abs(guestSize.height - 480) > 1 {
-            reportGuestVideoActive(true)
-            return
-        }
         guard !hasDetectedGuestVideo else { return }
         display.screenshot { [weak self] screenshot in
             guard let self, let image = screenshot?.image, let cgImage = image.cgImage else { return }
-            let isRealVideo = Self.isNonPlaceholderFrame(cgImage)
+            let isRealVideo = Self.isRealGuestOutputFrame(cgImage, guestSize: guestSize)
             DispatchQueue.main.async {
                 if isRealVideo {
                     self.reportGuestVideoActive(true)
@@ -150,8 +158,8 @@ final class WinPadDisplayController: UIViewController, UIKeyInput {
         }
     }
 
-    /// Distinguishes QEMU's centered greyscale `"Display output is not active."` 640x480 placeholder from real UEFI/OS output.
-    private static func isNonPlaceholderFrame(_ cgImage: CGImage) -> Bool {
+    /// Distinguishes real UEFI/Windows pixels from all-black frames and QEMU's centered monochrome placeholder.
+    private static func isRealGuestOutputFrame(_ cgImage: CGImage, guestSize: CGSize) -> Bool {
         let width = 80
         let height = 60
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
@@ -171,8 +179,13 @@ final class WinPadDisplayController: UIViewController, UIKeyInput {
         ctx.interpolationQuality = .low
         ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
 
-        var centerLitCount = 0
+        var nonBlackCount = 0
+        var coloredCount = 0
+        var outsideBannerCount = 0
+        var litRowMask = UInt64(0)
+
         for y in 0..<height {
+            var rowLit = false
             for x in 0..<width {
                 let idx = (y * width + x) * 4
                 let r = Int(pixels[idx])
@@ -180,20 +193,31 @@ final class WinPadDisplayController: UIViewController, UIKeyInput {
                 let b = Int(pixels[idx + 2])
                 let maxC = max(r, g, b)
                 let minC = min(r, g, b)
-                // Any colored pixel indicates genuine UEFI/Windows UI rather than QEMU's monochrome placeholder.
-                if maxC - minC > 18 {
-                    return true
-                }
-                let inPlaceholderBand = (x >= 22 && x <= 57 && y >= 26 && y <= 33)
-                if maxC > 12 {
-                    if !inPlaceholderBand {
-                        return true
+                if maxC > 14 {
+                    nonBlackCount += 1
+                    rowLit = true
+                    if maxC - minC > 18 {
+                        coloredCount += 1
                     }
-                    centerLitCount += 1
+                    let inPlaceholderBanner = (x >= 15 && x <= 64 && y >= 23 && y <= 36)
+                    if !inPlaceholderBanner {
+                        outsideBannerCount += 1
+                    }
                 }
             }
+            if rowLit {
+                litRowMask |= (1 << y)
+            }
         }
-        return centerLitCount > 240
+
+        if nonBlackCount == 0 {
+            return false
+        }
+        if coloredCount >= 12 || outsideBannerCount >= 12 || litRowMask.nonzeroBitCount >= 8 {
+            return true
+        }
+        let resizedFrom640x480 = abs(guestSize.width - 640) > 1 || abs(guestSize.height - 480) > 1
+        return resizedFrom640x480 && nonBlackCount >= 12
     }
 
     private func updateViewportTransform() {
@@ -203,14 +227,26 @@ final class WinPadDisplayController: UIViewController, UIKeyInput {
         guard guestSize.width > 0, guestSize.height > 0, viewBounds.width > 0, viewBounds.height > 0 else {
             return
         }
-        let scale = min(viewBounds.width / guestSize.width, viewBounds.height / guestSize.height)
-        let scaledW = guestSize.width * scale
-        let scaledH = guestSize.height * scale
-        let originX = (viewBounds.width - scaledW) * 0.5
-        let originY = (viewBounds.height - scaledH) * 0.5
-        let nativeScale = mtkView.contentScaleFactor
-        renderer.viewportScale = scale * nativeScale
-        renderer.viewportOrigin = CGPoint(x: originX * nativeScale, y: originY * nativeScale)
+        let nativeScale = max(mtkView.contentScaleFactor, view.traitCollection.displayScale, 1.0)
+        let drawableSize = mtkView.drawableSize
+        let targetW = drawableSize.width > 0 ? drawableSize.width : (viewBounds.width * nativeScale)
+        let targetH = drawableSize.height > 0 ? drawableSize.height : (viewBounds.height * nativeScale)
+        guard targetW > 0, targetH > 0 else { return }
+
+        // CSDisplay generates quad vertices centered at (0, 0), so CSMetalRenderer expects viewportOrigin = .zero.
+        let pixelScale = min(targetW / guestSize.width, targetH / guestSize.height)
+        renderer.viewportOrigin = .zero
+
+        if !hasRenderedNonZeroDrawable || lastAppliedDrawableSize != CGSize(width: targetW, height: targetH) || lastAppliedGuestSize != guestSize {
+            hasRenderedNonZeroDrawable = true
+            lastAppliedDrawableSize = CGSize(width: targetW, height: targetH)
+            lastAppliedGuestSize = guestSize
+            if abs(renderer.viewportScale - pixelScale) < 0.0001 {
+                renderer.viewportScale = pixelScale + 0.0005
+            }
+            renderer.viewportScale = pixelScale
+            mtkView.setNeedsDisplay()
+        }
     }
 
     private func syncMouseMode() {

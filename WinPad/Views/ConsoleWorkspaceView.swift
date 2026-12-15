@@ -51,6 +51,10 @@ struct ConsoleWorkspaceView: View {
                 actionDock
                     .padding(.top, 8)
                 Spacer()
+                if !shouldShowBootStage && !hasActiveGuestVideo {
+                    liveDisplayStatusBanner
+                        .padding(.bottom, 12)
+                }
             }
             .padding(.horizontal, 14)
         }
@@ -72,6 +76,7 @@ struct ConsoleWorkspaceView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     Spacer(minLength: 52)
                     elapsedHeaderContainer
+                    jitWarningBanner
                     runtimeAdjustmentBanner
                     recoveryControlsCard
                     diagnosticsLogCard
@@ -116,6 +121,60 @@ struct ConsoleWorkspaceView: View {
     }
 
     @ViewBuilder
+    private var jitWarningBanner: some View {
+        if let jitError = jitManager.lastBackgroundJITError, !jitError.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("JIT Blessing Issue Detected: \(jitError)")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(WinPadTheme.danger)
+                Button("Switch Immediately to Safe TCI Engine (No JIT)") {
+                    Task {
+                        await store.relaunchActiveVM(jitManager: jitManager) { cfg in
+                            cfg.useSafeTCIEngine = true
+                        }
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.teal)
+                .font(.caption)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(WinPadTheme.danger.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+    }
+
+    private var liveDisplayStatusBanner: some View {
+        HStack(spacing: 10) {
+            ProgressView()
+                .controlSize(.small)
+                .tint(.white)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(jitManager.lastBackgroundJITError != nil
+                    ? "JIT Blessing Failed — Tap Diagnostics"
+                    : "Waiting for UEFI pixels (\(store.displayResolutionText) · \(store.displayFrameCount) updates)")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Text("QMP: \(store.qmpExecutionStatus) · Serial: \(store.serialConsoleText.count) chars")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            Button("Diagnostics") {
+                forceDiagnosticsOverlay = true
+            }
+            .buttonStyle(.borderedProminent)
+            .font(.caption2.weight(.semibold))
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
+    }
+
+    @ViewBuilder
     private var runtimeAdjustmentBanner: some View {
         if let adjustment = store.runtimeAdjustmentNote {
             Text(adjustment)
@@ -138,9 +197,17 @@ struct ConsoleWorkspaceView: View {
                 .foregroundStyle(.white)
                 Spacer()
                 if let adapter = store.activeConfig?.displayAdapter {
-                    Text(adapter.rawValue)
+                    Text("\(adapter.rawValue) · \(store.displayResolutionText) · \(store.displayFrameCount)f")
                         .font(.system(.caption2, design: .monospaced))
                         .foregroundStyle(.secondary)
+                }
+            }
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    StatusPill(icon: "cpu", text: store.qmpExecutionStatus, color: WinPadTheme.fluentBlue)
+                    StatusPill(icon: "rectangle.on.rectangle", text: store.displayResolutionText, color: .cyan)
+                    StatusPill(icon: "text.alignleft", text: "Serial \(store.serialConsoleText.count)c", color: store.serialConsoleText.isEmpty ? .gray : WinPadTheme.success)
                 }
             }
 
@@ -207,11 +274,19 @@ struct ConsoleWorkspaceView: View {
                 }
             }
             Divider()
-            Button("Safe Mode (No TPM / Secure Boot)") {
+            Button("Safe Mode (Safe TCI + RamFB, No TPM)") {
                 Task {
                     await store.relaunchActiveVM(jitManager: jitManager) { cfg in
+                        cfg.useSafeTCIEngine = true
                         cfg.tpmEnabled = false
                         cfg.secureBootEnabled = false
+                        cfg.displayAdapter = .ramfb
+                    }
+                }
+            }
+            Button("Safe Display Only (RamFB, Keep Engine)") {
+                Task {
+                    await store.relaunchActiveVM(jitManager: jitManager) { cfg in
                         cfg.displayAdapter = .ramfb
                     }
                 }
@@ -298,11 +373,25 @@ struct ConsoleWorkspaceView: View {
 
     private var qemuLogPanel: some View {
         ScrollView {
-            Text(store.vmConsoleLogs.joined(separator: "\n"))
-                .font(.system(.caption2, design: .monospaced))
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .textSelection(.enabled)
+            VStack(alignment: .leading, spacing: 6) {
+                if !store.vmConsoleLogs.isEmpty {
+                    Text(store.vmConsoleLogs.joined(separator: "\n"))
+                        .font(.system(.caption2, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.9))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if !store.qemuRawOutputLines.isEmpty {
+                    Divider().background(Color.white.opacity(0.15))
+                    Text("=== QEMU / SPICE / QMP Output ===")
+                        .font(.system(.caption2, design: .monospaced).weight(.bold))
+                        .foregroundStyle(.cyan)
+                    Text(store.qemuRawOutputLines.suffix(60).joined(separator: "\n"))
+                        .font(.system(.caption2, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .textSelection(.enabled)
         }
         .frame(minHeight: 160, maxHeight: 240)
         .padding(10)

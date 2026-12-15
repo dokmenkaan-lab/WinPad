@@ -46,6 +46,7 @@ final class WinPadJITManager: ObservableObject {
     @Published private(set) var hasGetTaskAllow: Bool = false
     @Published private(set) var isJITCurrentlyActive: Bool = false
     @Published private(set) var lastSessionBlessedJIT: Bool = false
+    @Published private(set) var lastBackgroundJITError: String?
     @Published private(set) var isRunningInLiveContainer: Bool = false
     @Published private(set) var ddiMounted: Bool?
     @Published private(set) var txmPresent: Bool?
@@ -78,6 +79,7 @@ final class WinPadJITManager: ObservableObject {
 
     func markSessionStopped() {
         lastSessionBlessedJIT = false
+        lastBackgroundJITError = nil
         refreshStatus()
     }
 
@@ -308,6 +310,7 @@ final class WinPadJITManager: ObservableObject {
 
     /// Ensures debugger / JIT state is ready right before `qemu_init` allocates TCG buffers.
     func acquireJITBeforeQEMUBoot(onProgress: @escaping (String) -> Void) async throws {
+        lastBackgroundJITError = nil
         refreshStatus()
 
         if isJITCurrentlyActive {
@@ -420,6 +423,10 @@ final class WinPadJITManager: ObservableObject {
                     if let txm = reply.txmPresent { self.txmPresent = txm }
                     if reply.outcome == .succeeded {
                         self.lastSessionBlessedJIT = true
+                        self.lastBackgroundJITError = nil
+                    } else {
+                        self.lastBackgroundJITError = reply.detail
+                        self.appendLog("Helper failed during/after attach: \(reply.detail)")
                     }
                     self.refreshStatus()
                 }
