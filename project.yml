@@ -117,6 +117,7 @@ targets:
         embed: true
       - sdk: Metal.framework
       - sdk: MetalKit.framework
+      - sdk: WebKit.framework
       - sdk: AVFAudio.framework
       - sdk: Security.framework
       - sdk: Network.framework

@@ -1,5 +1,23 @@
 import Foundation
 
+enum WinPadOSKind: String, Codable, CaseIterable, Identifiable {
+    case windows11 = "windows11"
+    case linuxAlpine = "linuxAlpine"
+    case linuxUbuntu = "linuxUbuntu"
+    case linuxDebian = "linuxDebian"
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .windows11: return "Windows 11 ARM64"
+        case .linuxAlpine: return "Alpine Linux ARM64"
+        case .linuxUbuntu: return "Ubuntu 24.04 ARM64"
+        case .linuxDebian: return "Debian 13 ARM64"
+        }
+    }
+}
+
 enum WinPadDisplayAdapter: String, Codable, CaseIterable, Identifiable {
     case virtioRamfb = "virtio-ramfb"
     case ramfb = "ramfb"
@@ -36,6 +54,8 @@ struct WinPadVMConfig: Codable, Identifiable, Equatable {
     var clipboardEnabled: Bool
     var displayAdapter: WinPadDisplayAdapter
     var useSafeTCIEngine: Bool
+    var osKind: WinPadOSKind
+    var localISOFileName: String?
     var isoFileName: String?
     var isoBookmarkData: Data?
     var sharedFolderName: String?
@@ -56,6 +76,8 @@ struct WinPadVMConfig: Codable, Identifiable, Equatable {
         clipboardEnabled: Bool,
         displayAdapter: WinPadDisplayAdapter = .virtioRamfb,
         useSafeTCIEngine: Bool = false,
+        osKind: WinPadOSKind = .windows11,
+        localISOFileName: String? = nil,
         isoFileName: String?,
         isoBookmarkData: Data?,
         sharedFolderName: String?,
@@ -75,6 +97,8 @@ struct WinPadVMConfig: Codable, Identifiable, Equatable {
         self.clipboardEnabled = clipboardEnabled
         self.displayAdapter = displayAdapter
         self.useSafeTCIEngine = useSafeTCIEngine
+        self.osKind = osKind
+        self.localISOFileName = localISOFileName
         self.isoFileName = isoFileName
         self.isoBookmarkData = isoBookmarkData
         self.sharedFolderName = sharedFolderName
@@ -97,6 +121,8 @@ struct WinPadVMConfig: Codable, Identifiable, Equatable {
         clipboardEnabled = try container.decode(Bool.self, forKey: .clipboardEnabled)
         displayAdapter = try container.decodeIfPresent(WinPadDisplayAdapter.self, forKey: .displayAdapter) ?? .virtioRamfb
         useSafeTCIEngine = try container.decodeIfPresent(Bool.self, forKey: .useSafeTCIEngine) ?? false
+        osKind = try container.decodeIfPresent(WinPadOSKind.self, forKey: .osKind) ?? .windows11
+        localISOFileName = try container.decodeIfPresent(String.self, forKey: .localISOFileName)
         isoFileName = try container.decodeIfPresent(String.self, forKey: .isoFileName)
         isoBookmarkData = try container.decodeIfPresent(Data.self, forKey: .isoBookmarkData)
         sharedFolderName = try container.decodeIfPresent(String.self, forKey: .sharedFolderName)
@@ -122,7 +148,45 @@ struct WinPadVMConfig: Codable, Identifiable, Equatable {
             clipboardEnabled: true,
             displayAdapter: .virtioRamfb,
             useSafeTCIEngine: false,
+            osKind: .windows11,
+            localISOFileName: nil,
             isoFileName: nil,
+            isoBookmarkData: nil,
+            sharedFolderName: nil,
+            sharedFolderBookmarkData: nil,
+            bootFromISOFirsTime: true,
+            createdAt: Date(),
+            lastBootedAt: nil
+        )
+    }
+
+    static func defaultLinux(
+        osKind: WinPadOSKind,
+        name: String,
+        localISOFileName: String?,
+        preferSafeTCI: Bool,
+        profile: WinPadDeviceProfile = .current
+    ) -> WinPadVMConfig {
+        let isLightweight = (osKind == .linuxAlpine)
+        let ram = isLightweight
+            ? min(profile.recommendedRAMMB, 1024)
+            : min(profile.recommendedRAMMB, profile.hasIncreasedMemoryLimit ? 3072 : 1536)
+        let disk = isLightweight ? 16 : 32
+        return WinPadVMConfig(
+            id: UUID(),
+            name: name,
+            ramMB: ram,
+            cpuCores: profile.recommendedCores,
+            diskSizeGB: disk,
+            tpmEnabled: false,
+            secureBootEnabled: false,
+            audioEnabled: true,
+            clipboardEnabled: true,
+            displayAdapter: .virtioRamfb,
+            useSafeTCIEngine: preferSafeTCI,
+            osKind: osKind,
+            localISOFileName: localISOFileName,
+            isoFileName: localISOFileName,
             isoBookmarkData: nil,
             sharedFolderName: nil,
             sharedFolderBookmarkData: nil,

@@ -140,6 +140,38 @@ for script_rel in ("Scripts/legacy.js", "Scripts/universal.js"):
         "    }",
     )
 
+# 2b. Fail fast on vAttach / exit / empty responses in Scripts/legacy.js (prevents infinite attach loop on iOS 27 TXM errors)
+replace_exact(
+    "Scripts/legacy.js",
+    "    let attachResponse = send_command(`vAttach;${pid.toString(16)}`);\n"
+    "    log(`attach_response = ${attachResponse}`);",
+    "    let attachResponse = send_command(`vAttach;${pid.toString(16)}`);\n"
+    "    log(`attach_response = ${attachResponse}`);\n"
+    "    if (!attachResponse || attachResponse.startsWith('E')) {\n"
+    "        throw new Error(`Debug attach failed: ${attachResponse || '<empty>'}`);\n"
+    "    }",
+)
+
+replace_exact(
+    "Scripts/legacy.js",
+    "        totalBreakpoints++;\n",
+    "        totalBreakpoints++;\n"
+    "        if (totalBreakpoints > 64) {\n"
+    "            throw new Error('Exceeded max debugger stops without catching brk #0x69');\n"
+    "        }\n",
+)
+
+replace_exact(
+    "Scripts/legacy.js",
+    "        let brkResponse = send_command(`c`);\n"
+    "        log(`brkResponse = ${brkResponse}`);",
+    "        let brkResponse = send_command(`c`);\n"
+    "        log(`brkResponse = ${brkResponse}`);\n"
+    "        if (!brkResponse || brkResponse.startsWith('E') || brkResponse.startsWith('W') || brkResponse.startsWith('X')) {\n"
+    "            throw new Error(`Debugger continue ended unexpectedly: ${brkResponse || '<empty>'}`);\n"
+    "        }",
+)
+
 # 3. Fix TXM detection on iOS/iPadOS 26 & 27 (backport StikDebug ef5e962 + .appex sandbox fix)
 import sys as _sys
 from pathlib import Path as _Path

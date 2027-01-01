@@ -351,7 +351,7 @@ final class WinPadJITManager: ObservableObject {
                 ])
             }
             let expectsScript = (txmPresent != false || forceScript)
-            let deadline = Date().addingTimeInterval(25)
+            let deadline = Date().addingTimeInterval(60)
             while Date() < deadline {
                 if winpad_is_traced() {
                     if !expectsScript {

@@ -42,6 +42,14 @@ final class WinPadStore: ObservableObject {
         rootDirectory.appendingPathComponent("last-boot.log")
     }
 
+    var isosDirectory: URL {
+        rootDirectory.appendingPathComponent("ISOs", isDirectory: true)
+    }
+
+    func localISOURL(for fileName: String) -> URL {
+        isosDirectory.appendingPathComponent(fileName)
+    }
+
     var qemuOutputLogURL: URL {
         rootDirectory.appendingPathComponent("last-qemu.log")
     }
@@ -52,6 +60,7 @@ final class WinPadStore: ObservableObject {
 
     init() {
         try? FileManager.default.createDirectory(at: rootDirectory, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: isosDirectory, withIntermediateDirectories: true)
         loadAll()
         if FileManager.default.fileExists(atPath: bootActiveMarkerURL.path) {
             try? FileManager.default.removeItem(at: bootActiveMarkerURL)
@@ -164,13 +173,51 @@ final class WinPadStore: ObservableObject {
             if accessing { url.stopAccessingSecurityScopedResource() }
         }
         let bookmark = try url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
+        cfg.localISOFileName = nil
         cfg.isoFileName = url.lastPathComponent
         cfg.isoBookmarkData = bookmark
         try save(cfg)
     }
 
+    func attachLocalISO(fileName: String, to configID: UUID) throws {
+        guard var cfg = vms.first(where: { $0.id == configID }) else { return }
+        cfg.localISOFileName = fileName
+        cfg.isoFileName = fileName
+        cfg.isoBookmarkData = nil
+        try save(cfg)
+    }
+
+    @discardableResult
+    func createVMWithLocalISO(
+        osKind: WinPadOSKind,
+        name: String,
+        localISOFileName: String,
+        preferSafeTCI: Bool
+    ) throws -> WinPadVMConfig {
+        let profile = WinPadDeviceProfile.current
+        let cfg: WinPadVMConfig
+        if osKind == .windows11 {
+            var win = WinPadVMConfig.defaultWindows11(name: name, profile: profile)
+            win.localISOFileName = localISOFileName
+            win.isoFileName = localISOFileName
+            win.useSafeTCIEngine = preferSafeTCI
+            cfg = win
+        } else {
+            cfg = WinPadVMConfig.defaultLinux(
+                osKind: osKind,
+                name: name,
+                localISOFileName: localISOFileName,
+                preferSafeTCI: preferSafeTCI,
+                profile: profile
+            )
+        }
+        try createVM(config: cfg)
+        return cfg
+    }
+
     func detachISO(from configID: UUID) throws {
         guard var cfg = vms.first(where: { $0.id == configID }) else { return }
+        cfg.localISOFileName = nil
         cfg.isoFileName = nil
         cfg.isoBookmarkData = nil
         try save(cfg)
@@ -237,7 +284,7 @@ final class WinPadStore: ObservableObject {
             appendBootLog("Preparing UEFI NVRAM variables...")
             try ensureEFIVars(for: config)
 
-            let isoURL = try resolveBookmark(config.isoBookmarkData, verifyExists: true)
+            let isoURL = try resolveISOURL(for: config)
             let sharedURL = try resolveBookmark(config.sharedFolderBookmarkData, verifyExists: false)
             if let isoURL {
                 appendBootLog("ISO attached: \(isoURL.lastPathComponent)")
@@ -353,10 +400,12 @@ final class WinPadStore: ObservableObject {
                 }
             }
         } catch {
+            pollQEMULogFile()
             appendBootLog("Boot error: \(error.localizedDescription)")
+            let extra = qemuRawOutputLines.suffix(3).joined(separator: " | ")
             cleanupSession()
             clearBootActiveMarker()
-            vmState = .error(error.localizedDescription)
+            vmState = .error(extra.isEmpty ? error.localizedDescription : "\(error.localizedDescription)\n[\(extra)]")
         }
     }
 
@@ -431,9 +480,12 @@ final class WinPadStore: ObservableObject {
     }
 
     func handleQEMUStopped(error: Error?) {
+        stopQEMULogTailer()
         if let error {
             appendBootLog("QEMU stopped with error: \(error.localizedDescription)")
-            vmState = .error(error.localizedDescription)
+            let extra = qemuRawOutputLines.suffix(4).joined(separator: " | ")
+            let detail = extra.isEmpty ? error.localizedDescription : "\(error.localizedDescription)\n[\(extra)]"
+            vmState = .error(detail)
         } else {
             appendBootLog("QEMU exited cleanly.")
             vmState = .stopped
@@ -495,7 +547,7 @@ final class WinPadStore: ObservableObject {
                 .filter { !$0.isEmpty }
             guard !lines.isEmpty else { return }
             for line in lines {
-                if line.contains("event = RESUME") {
+                if line.contains("event = RESUME") || line.contains("\"RESUME\"") {
                     qmpExecutionStatus = "Running (QMP RESUME)"
                 } else if line.contains("event = STOP") {
                     qmpExecutionStatus = "Paused (QMP STOP)"
@@ -586,6 +638,19 @@ final class WinPadStore: ObservableObject {
         return lines.joined(separator: "\n")
     }
 
+    private func resolveISOURL(for config: WinPadVMConfig) throws -> URL? {
+        if let localName = config.localISOFileName, !localName.isEmpty {
+            let localURL = localISOURL(for: localName)
+            guard FileManager.default.fileExists(atPath: localURL.path) else {
+                throw NSError(domain: "com.winpad.app.vm", code: 12, userInfo: [
+                    NSLocalizedDescriptionKey: "Downloaded ISO '\(localName)' was not found. Re-download it from Get OS."
+                ])
+            }
+            return localURL
+        }
+        return try resolveBookmark(config.isoBookmarkData, verifyExists: true)
+    }
+
     private func resolveBookmark(_ data: Data?, verifyExists: Bool) throws -> URL? {
         guard let data else { return nil }
         var stale = false
@@ -614,14 +679,18 @@ final class WinPadStore: ObservableObject {
         if fm.fileExists(atPath: dest.path) {
             let existingFlavor = try? String(contentsOf: flavorURL, encoding: .utf8)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            if existingFlavor == expectedFlavor {
-                return
+            if Self.isValidQCOW2(at: dest) {
+                if existingFlavor == expectedFlavor {
+                    return
+                }
+                if existingFlavor == nil && config.lastBootedAt != nil {
+                    try? expectedFlavor.data(using: .utf8)?.write(to: flavorURL, options: .atomic)
+                    return
+                }
+                appendBootLog("Refreshing NVRAM vars template for '\(expectedFlavor)' Secure Boot profile.")
+            } else {
+                appendBootLog("Detected damaged NVRAM template (non-QCOW2 header); restoring clean UEFI vars.")
             }
-            if existingFlavor == nil && config.lastBootedAt != nil {
-                try? expectedFlavor.data(using: .utf8)?.write(to: flavorURL, options: .atomic)
-                return
-            }
-            appendBootLog("Refreshing NVRAM vars template for '\(expectedFlavor)' Secure Boot profile.")
             try? fm.removeItem(at: dest)
         }
 
@@ -641,6 +710,18 @@ final class WinPadStore: ObservableObject {
         }
         try fm.copyItem(at: template, to: dest)
         try? expectedFlavor.data(using: .utf8)?.write(to: flavorURL, options: .atomic)
+    }
+
+    private static func isValidQCOW2(at url: URL) -> Bool {
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let size = attrs[.size] as? NSNumber,
+              size.intValue >= 65536,
+              let fh = try? FileHandle(forReadingFrom: url) else {
+            return false
+        }
+        defer { try? fh.close() }
+        let header = (try? fh.read(upToCount: 4)) ?? Data()
+        return header == Data([0x51, 0x46, 0x49, 0xFB])
     }
 
     private func startSWTPM(socket: URL, dataURL: URL, workingDir: URL) async throws {
@@ -722,7 +803,7 @@ final class WinPadStore: ObservableObject {
             "-machine", "virt,virtualization=on,gic-version=3",
             "-accel", useTCI ? "tcg,tb-size=\(tbSizeMB)" : "tcg,tb-size=\(tbSizeMB),split-wx=on",
             "-drive", "if=pflash,format=raw,unit=0,file.filename=\(uefiCode.path),file.locking=off,readonly=on",
-            "-drive", "if=pflash,format=raw,unit=1,file.filename=\(efiVarsURL(for: config.id).path),file.locking=off",
+            "-drive", "if=pflash,unit=1,file.filename=\(efiVarsURL(for: config.id).path),file.locking=off",
             "-m", "\(effectiveRAMMB)",
             "-chardev", "spiceport,id=term0,name=com.utmapp.terminal.0",
             "-serial", "chardev:term0",

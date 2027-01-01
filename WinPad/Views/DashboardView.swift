@@ -3,10 +3,13 @@ import SwiftUI
 struct DashboardView: View {
     @EnvironmentObject private var jitManager: WinPadJITManager
     @EnvironmentObject private var store: WinPadStore
+    @EnvironmentObject private var osDownloader: WinPadOSDownloader
 
     @State private var showNewVM = false
     @State private var showJITCenter = false
     @State private var showBootLog = false
+    @State private var showOSDownloads = false
+    @State private var downloadTargetVMID: UUID?
     @State private var editingVM: WinPadVMConfig?
 
     var body: some View {
@@ -30,6 +33,10 @@ struct DashboardView: View {
                             activeBootBanner(status)
                         } else if case .error(let msg) = store.vmState {
                             errorBanner(msg)
+                        }
+
+                        if osDownloader.phase.isBusy || isDownloadFailed(osDownloader.phase) {
+                            activeOSDownloadBanner
                         }
 
                         if store.vms.isEmpty {
@@ -58,6 +65,12 @@ struct DashboardView: View {
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button {
+                        downloadTargetVMID = nil
+                        showOSDownloads = true
+                    } label: {
+                        Label("Get OS", systemImage: "arrow.down.circle.fill")
+                    }
+                    Button {
                         showJITCenter = true
                     } label: {
                         Label("JIT Engine", systemImage: "bolt.shield.fill")
@@ -73,11 +86,19 @@ struct DashboardView: View {
         .sheet(isPresented: $showNewVM) {
             NewVMStudioView()
                 .environmentObject(store)
+                .environmentObject(osDownloader)
+                .environmentObject(jitManager)
         }
         .sheet(isPresented: $showJITCenter) {
             JITCenterSheet()
                 .environmentObject(jitManager)
                 .environmentObject(store)
+        }
+        .sheet(isPresented: $showOSDownloads) {
+            OSDownloadSheet(attachToVMID: downloadTargetVMID)
+                .environmentObject(osDownloader)
+                .environmentObject(store)
+                .environmentObject(jitManager)
         }
         .sheet(isPresented: $showBootLog) {
             BootLogSheet(logText: store.loadCombinedBootLog())
@@ -85,6 +106,8 @@ struct DashboardView: View {
         .sheet(item: $editingVM) { vm in
             VMSettingsSheet(vm: vm)
                 .environmentObject(store)
+                .environmentObject(osDownloader)
+                .environmentObject(jitManager)
         }
         .fullScreenCover(isPresented: $store.showWorkspace) {
             ConsoleWorkspaceView()
@@ -313,29 +336,53 @@ struct DashboardView: View {
                     .foregroundStyle(.secondary)
 
                 HStack(spacing: 12) {
+                    if let rec = WinPadOSDownloader.catalog.first(where: { $0.isRecommendedOneClick }) {
+                        Button {
+                            Task {
+                                if let readyVM = await osDownloader.startOneClickDownload(
+                                    os: rec,
+                                    attachToVMID: nil,
+                                    store: store,
+                                    jitManager: jitManager
+                                ) {
+                                    await store.boot(config: readyVM, jitManager: jitManager)
+                                }
+                            }
+                        } label: {
+                            Label("1-Click Download & Boot Recommended OS", systemImage: "arrow.down.circle.fill")
+                                .font(.subheadline.weight(.semibold))
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 12)
+                                .background(
+                                    LinearGradient(
+                                        colors: [WinPadTheme.accent, WinPadTheme.fluentBlue],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    ),
+                                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                )
+                                .foregroundStyle(.white)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(osDownloader.phase.isBusy)
+                    }
+
                     Button {
-                        showNewVM = true
+                        downloadTargetVMID = nil
+                        showOSDownloads = true
                     } label: {
-                        Label("New Windows 11 PC", systemImage: "plus.circle.fill")
-                            .font(.headline)
-                            .padding(.horizontal, 18)
+                        Label("Browse OS Images", systemImage: "opticaldisc")
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 16)
                             .padding(.vertical, 12)
-                            .background(
-                                LinearGradient(
-                                    colors: [WinPadTheme.accent, WinPadTheme.fluentBlue],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                ),
-                                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            )
-                            .foregroundStyle(.white)
+                            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
                     .buttonStyle(.plain)
 
                     Button {
-                        showJITCenter = true
+                        showNewVM = true
                     } label: {
-                        Label("Configure Built-In JIT", systemImage: "bolt.shield")
+                        Label("Custom PC", systemImage: "plus.circle")
                             .font(.subheadline.weight(.semibold))
                             .padding(.horizontal, 16)
                             .padding(.vertical, 12)
@@ -391,7 +438,7 @@ struct DashboardView: View {
                     } label: {
                         HStack {
                             Image(systemName: "play.fill")
-                            Text("Boot Windows 11")
+                            Text("Boot \(vm.osKind == .windows11 ? "Windows 11" : vm.osKind.label)")
                                 .fontWeight(.semibold)
                         }
                         .frame(maxWidth: .infinity)
@@ -408,9 +455,74 @@ struct DashboardView: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(store.vmState.isBusy || store.vmState == .running)
+
+                    if vm.isoFileName == nil {
+                        Button {
+                            downloadTargetVMID = vm.id
+                            showOSDownloads = true
+                        } label: {
+                            Image(systemName: "arrow.down.circle.fill")
+                                .font(.title3)
+                                .padding(10)
+                                .background(Color.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
             }
             .padding(16)
+        }
+    }
+
+    private func isDownloadFailed(_ phase: WinPadOSDownloadPhase) -> Bool {
+        if case .failed = phase { return true }
+        return false
+    }
+
+    @ViewBuilder
+    private var activeOSDownloadBanner: some View {
+        GlassPanel {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    if case .failed = osDownloader.phase {
+                        Label("OS Download Failed", systemImage: "exclamationmark.triangle.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(WinPadTheme.danger)
+                    } else {
+                        Label("Downloading Recommended OS...", systemImage: "arrow.down.circle.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(WinPadTheme.accent)
+                    }
+                    Spacer()
+                    if case .failed = osDownloader.phase {
+                        Button("Dismiss") {
+                            osDownloader.cancelActiveDownload()
+                        }
+                        .font(.caption.weight(.semibold))
+                    } else {
+                        Button("Details") {
+                            downloadTargetVMID = nil
+                            showOSDownloads = true
+                        }
+                        .font(.caption.weight(.semibold))
+                    }
+                }
+                if case .downloading(_, let fraction, let written, let expected, _) = osDownloader.phase {
+                    ProgressView(value: fraction)
+                    Text(expected > 0
+                        ? "\(ByteCountFormatter.string(fromByteCount: written, countStyle: .file)) / \(ByteCountFormatter.string(fromByteCount: expected, countStyle: .file))"
+                        : ByteCountFormatter.string(fromByteCount: written, countStyle: .file))
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                } else if case .resolving(let msg) = osDownloader.phase {
+                    Text(msg).font(.caption).foregroundStyle(.secondary)
+                } else if case .verifying(let msg) = osDownloader.phase {
+                    Text(msg).font(.caption).foregroundStyle(.secondary)
+                } else if case .failed(let errMsg) = osDownloader.phase {
+                    Text(errMsg).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .padding(14)
         }
     }
 }

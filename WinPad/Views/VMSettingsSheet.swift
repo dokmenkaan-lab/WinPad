@@ -4,9 +4,12 @@ import UniformTypeIdentifiers
 struct VMSettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var store: WinPadStore
+    @EnvironmentObject private var osDownloader: WinPadOSDownloader
+    @EnvironmentObject private var jitManager: WinPadJITManager
 
     @State var vm: WinPadVMConfig
     @State private var showISOPicker = false
+    @State private var showOSDownloader = false
     @State private var showDeleteConfirm = false
     @State private var alertMessage: String?
 
@@ -75,12 +78,18 @@ struct VMSettingsSheet: View {
 
                 Section("ISO Drive (USB)") {
                     Button {
+                        showOSDownloader = true
+                    } label: {
+                        Label("1-Click Download & Attach OS", systemImage: "arrow.down.circle.fill")
+                    }
+                    Button {
                         showISOPicker = true
                     } label: {
-                        Label(vm.isoFileName ?? "Attach Windows 11 ARM64 ISO", systemImage: "opticaldisc")
+                        Label(vm.isoFileName ?? "Attach ISO from Files", systemImage: "opticaldisc")
                     }
                     if vm.isoFileName != nil {
                         Button("Eject ISO", role: .destructive) {
+                            vm.localISOFileName = nil
                             vm.isoFileName = nil
                             vm.isoBookmarkData = nil
                         }
@@ -131,9 +140,23 @@ struct VMSettingsSheet: View {
                     let accessing = url.startAccessingSecurityScopedResource()
                     defer { if accessing { url.stopAccessingSecurityScopedResource() } }
                     if let bookmark = try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil) {
+                        vm.localISOFileName = nil
                         vm.isoFileName = url.lastPathComponent
                         vm.isoBookmarkData = bookmark
                     }
+                }
+            }
+            .sheet(isPresented: $showOSDownloader) {
+                OSDownloadSheet(attachToVMID: vm.id)
+                    .environmentObject(osDownloader)
+                    .environmentObject(store)
+                    .environmentObject(jitManager)
+            }
+            .onChange(of: store.vms) { _, updatedList in
+                if let synced = updatedList.first(where: { $0.id == vm.id }) {
+                    vm.localISOFileName = synced.localISOFileName
+                    vm.isoFileName = synced.isoFileName
+                    vm.isoBookmarkData = synced.isoBookmarkData
                 }
             }
             .confirmationDialog("Delete \(vm.name)?", isPresented: $showDeleteConfirm, titleVisibility: .visible) {

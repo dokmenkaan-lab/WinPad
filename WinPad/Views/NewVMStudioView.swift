@@ -4,6 +4,8 @@ import UniformTypeIdentifiers
 struct NewVMStudioView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var store: WinPadStore
+    @EnvironmentObject private var osDownloader: WinPadOSDownloader
+    @EnvironmentObject private var jitManager: WinPadJITManager
 
     private let profile = WinPadDeviceProfile.current
 
@@ -18,6 +20,7 @@ struct NewVMStudioView: View {
     @State private var useSafeTCIEngine: Bool = false
     @State private var isoURL: URL?
     @State private var showISOPicker = false
+    @State private var showOSDownloader = false
     @State private var errorMessage: String?
 
     private var ramWarning: String? {
@@ -66,7 +69,13 @@ struct NewVMStudioView: View {
                     }
                 }
 
-                Section("Windows 11 ARM64 Installer ISO") {
+                Section("Operating System ISO") {
+                    Button {
+                        showOSDownloader = true
+                    } label: {
+                        Label("1-Click Download Recommended OS", systemImage: "arrow.down.circle.fill")
+                            .foregroundStyle(WinPadTheme.accent)
+                    }
                     Button {
                         showISOPicker = true
                     } label: {
@@ -74,7 +83,7 @@ struct NewVMStudioView: View {
                             Image(systemName: "opticaldisc.fill")
                                 .foregroundStyle(WinPadTheme.accent)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(isoURL?.lastPathComponent ?? "Choose Windows 11 ARM64 ISO")
+                                Text(isoURL?.lastPathComponent ?? "Choose ISO from Files")
                                     .foregroundStyle(.primary)
                                 Text(isoURL == nil ? "Optional now — can be attached later" : "Ready to boot via USB 3.0")
                                     .font(.caption)
@@ -168,6 +177,18 @@ struct NewVMStudioView: View {
             ) { result in
                 if case .success(let urls) = result {
                     isoURL = urls.first
+                }
+            }
+            .sheet(isPresented: $showOSDownloader) {
+                OSDownloadSheet(attachToVMID: nil)
+                    .environmentObject(osDownloader)
+                    .environmentObject(store)
+                    .environmentObject(jitManager)
+            }
+            .onChange(of: store.vms.count) { oldCount, newCount in
+                if showOSDownloader && newCount > oldCount {
+                    showOSDownloader = false
+                    dismiss()
                 }
             }
         }
