@@ -221,7 +221,7 @@ struct DashboardView: View {
                 ProgressView()
                     .tint(WinPadTheme.accent)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Starting Windows 11 Session")
+                    Text("Starting \(store.activeConfig?.name ?? "VM") Session")
                         .font(.subheadline.weight(.semibold))
                     Text(message)
                         .font(.caption)
@@ -323,15 +323,15 @@ struct DashboardView: View {
                 HStack(spacing: 14) {
                     WinPadLogoMark(size: 52)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Create Your Windows 11 iPad PC")
+                        Text("1-Click Alpine Desktop or Windows 11 PC")
                             .font(.title2.weight(.bold))
-                        Text("Tuned for A16 iPad · ARM64 UEFI · TPM 2.0 · Secure Boot")
+                        Text("ARM64 UEFI · Auto-XFCE Desktop Installer · Built-In JIT & Safe TCI")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
                 }
 
-                Text("WinPad detects your device (\(WinPadDeviceProfile.current.displayName)) and recommends \(WinPadDeviceProfile.current.recommendedRAMMB) MB RAM with \(WinPadDeviceProfile.current.recommendedCores) cores, NVMe storage, UEFI firmware, and TPM 2.0.")
+                Text("WinPad tunes your device (\(WinPadDeviceProfile.current.displayName)) automatically. Start with 1-Click Alpine Desktop to auto-install a full XFCE4 Linux desktop with Firefox, Terminal & SPICE clipboard support — or create a custom Windows 11 VM.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
 
@@ -349,7 +349,7 @@ struct DashboardView: View {
                                 }
                             }
                         } label: {
-                            Label("1-Click Download & Boot Recommended OS", systemImage: "arrow.down.circle.fill")
+                            Label("1-Click Install Alpine Desktop", systemImage: "desktopcomputer.and.arrow.down")
                                 .font(.subheadline.weight(.semibold))
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 12)
@@ -371,7 +371,7 @@ struct DashboardView: View {
                         downloadTargetVMID = nil
                         showOSDownloads = true
                     } label: {
-                        Label("Browse OS Images", systemImage: "opticaldisc")
+                        Label("All OS Images", systemImage: "opticaldisc")
                             .font(.subheadline.weight(.semibold))
                             .padding(.horizontal, 16)
                             .padding(.vertical, 12)
@@ -438,7 +438,7 @@ struct DashboardView: View {
                     } label: {
                         HStack {
                             Image(systemName: "play.fill")
-                            Text("Boot \(vm.osKind == .windows11 ? "Windows 11" : vm.osKind.label)")
+                            Text(bootButtonLabel(for: vm))
                                 .fontWeight(.semibold)
                         }
                         .frame(maxWidth: .infinity)
@@ -456,7 +456,7 @@ struct DashboardView: View {
                     .buttonStyle(.plain)
                     .disabled(store.vmState.isBusy || store.vmState == .running)
 
-                    if vm.isoFileName == nil {
+                    if vm.isoFileName == nil && !vm.isAlpineDesktopReady {
                         Button {
                             downloadTargetVMID = vm.id
                             showOSDownloads = true
@@ -472,6 +472,19 @@ struct DashboardView: View {
             }
             .padding(16)
         }
+    }
+
+    private func bootButtonLabel(for vm: WinPadVMConfig) -> String {
+        if vm.osKind == .linuxAlpine {
+            if vm.isAlpineDesktopReady {
+                return "Boot Alpine Desktop"
+            }
+            if vm.isAlpineDesktopPendingInstall {
+                return "Auto-Install & Boot Desktop"
+            }
+            return "Boot Alpine Console"
+        }
+        return "Boot \(vm.osKind == .windows11 ? "Windows 11" : vm.osKind.label)"
     }
 
     private func isDownloadFailed(_ phase: WinPadOSDownloadPhase) -> Bool {
@@ -534,22 +547,36 @@ private struct FlowSpecsRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                StatusPill(
-                    icon: vm.tpmEnabled ? "lock.shield.fill" : "lock.slash",
-                    text: vm.tpmEnabled ? "TPM 2.0" : "No TPM",
-                    color: vm.tpmEnabled ? WinPadTheme.success : .secondary
-                )
+                if vm.isAlpineDesktopReady {
+                    StatusPill(icon: "desktopcomputer", text: "XFCE Ready", color: WinPadTheme.success)
+                } else if vm.isAlpineDesktopPendingInstall {
+                    StatusPill(icon: "wand.and.stars", text: "Auto-Desktop", color: WinPadTheme.accent)
+                } else {
+                    StatusPill(
+                        icon: vm.tpmEnabled ? "lock.shield.fill" : "lock.slash",
+                        text: vm.tpmEnabled ? "TPM 2.0" : "No TPM",
+                        color: vm.tpmEnabled ? WinPadTheme.success : .secondary
+                    )
+                }
                 StatusPill(
                     icon: "internaldrive.fill",
                     text: "\(diskUsed) / \(vm.diskSizeGB) GB",
                     color: WinPadTheme.accent
                 )
             }
-            if let iso = vm.isoFileName {
-                Label("ISO: \(iso)", systemImage: "opticaldisc.fill")
+            if vm.isAlpineDesktopReady {
+                Label("Installed NVMe XFCE4 Desktop (user: alpine · auto-login)", systemImage: "checkmark.circle.fill")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(WinPadTheme.success)
                     .lineLimit(1)
+            } else if let iso = vm.isoFileName {
+                Label(
+                    vm.isAlpineDesktopPendingInstall ? "Auto-Install ISO: \(iso)" : "ISO: \(iso)",
+                    systemImage: "opticaldisc.fill"
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
             } else {
                 Label("No ISO attached (boots from virtual NVMe disk)", systemImage: "opticaldisc")
                     .font(.caption)

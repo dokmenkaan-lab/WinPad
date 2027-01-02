@@ -122,6 +122,7 @@ targets:
       - sdk: Security.framework
       - sdk: Network.framework
       - sdk: SystemConfiguration.framework
+      - sdk: libz.tbd
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.winpad.app

@@ -51,7 +51,7 @@ struct VMSettingsSheet: View {
                                 get: { Double(vm.ramMB) },
                                 set: { vm.ramMB = Int($0) }
                             ),
-                            in: 1024...Double(max(profile.sliderMaxRAMMB, vm.ramMB)),
+                            in: 512...Double(max(profile.sliderMaxRAMMB, vm.ramMB)),
                             step: 256
                         )
                         if vm.ramMB > profile.safeMaxRAMMB {
@@ -96,6 +96,36 @@ struct VMSettingsSheet: View {
                     }
                 }
 
+                if vm.osKind == .linuxAlpine {
+                    Section("Alpine Desktop Automation") {
+                        Toggle("Auto-Install XFCE Desktop", isOn: $vm.alpineAutoInstallDesktop)
+                        HStack {
+                            Text("Desktop State")
+                            Spacer()
+                            Text(
+                                vm.alpineInstallCompleted ? "Installed (Boots Direct NVMe)"
+                                    : (vm.alpineAutoInstallDesktop ? "Will Auto-Install on Boot" : "Console / Manual")
+                            )
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        }
+                        if vm.alpineInstallCompleted || !vm.alpineAutoInstallDesktop {
+                            Button("Reinstall XFCE Desktop on Next Boot") {
+                                do {
+                                    try store.save(vm)
+                                    try store.resetAlpineAutoInstall(for: vm.id)
+                                    if let updated = store.vms.first(where: { $0.id == vm.id }) {
+                                        vm = updated
+                                    }
+                                    alertMessage = "Auto-desktop installer armed cleanly for the next boot."
+                                } catch {
+                                    alertMessage = error.localizedDescription
+                                }
+                            }
+                        }
+                    }
+                }
+
                 Section("Maintenance") {
                     Button("Reset UEFI NVRAM Variables") {
                         do {
@@ -105,7 +135,7 @@ struct VMSettingsSheet: View {
                             alertMessage = error.localizedDescription
                         }
                     }
-                    Button("Delete Windows 11 PC", role: .destructive) {
+                    Button("Delete VM", role: .destructive) {
                         showDeleteConfirm = true
                     }
                 }
@@ -157,6 +187,8 @@ struct VMSettingsSheet: View {
                     vm.localISOFileName = synced.localISOFileName
                     vm.isoFileName = synced.isoFileName
                     vm.isoBookmarkData = synced.isoBookmarkData
+                    vm.alpineAutoInstallDesktop = synced.alpineAutoInstallDesktop
+                    vm.alpineInstallCompleted = synced.alpineInstallCompleted
                 }
             }
             .confirmationDialog("Delete \(vm.name)?", isPresented: $showDeleteConfirm, titleVisibility: .visible) {

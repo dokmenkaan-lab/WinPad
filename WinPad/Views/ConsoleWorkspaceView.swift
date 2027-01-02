@@ -50,6 +50,12 @@ struct ConsoleWorkspaceView: View {
             VStack {
                 actionDock
                     .padding(.top, 8)
+                if !shouldShowBootStage,
+                   let alpineProgress = store.alpineInstallProgress,
+                   !alpineProgress.isCompleted {
+                    alpineLiveProgressBanner(alpineProgress)
+                        .padding(.top, 6)
+                }
                 Spacer()
                 if !shouldShowBootStage && !hasActiveGuestVideo {
                     liveDisplayStatusBanner
@@ -76,6 +82,9 @@ struct ConsoleWorkspaceView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     Spacer(minLength: 52)
                     elapsedHeaderContainer
+                    if let alpineProgress = store.alpineInstallProgress {
+                        alpineInstallProgressCard(alpineProgress)
+                    }
                     jitWarningBanner
                     runtimeAdjustmentBanner
                     recoveryControlsCard
@@ -142,6 +151,56 @@ struct ConsoleWorkspaceView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(WinPadTheme.danger.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
+    }
+
+    private func alpineInstallProgressCard(_ progress: WinPadAlpineInstallProgress) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Alpine Auto-Desktop Installer", systemImage: "desktopcomputer.and.arrow.down")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(progress.errorMessage == nil ? WinPadTheme.accent : WinPadTheme.danger)
+                Spacer()
+                Text("\(progress.percent)%")
+                    .font(.system(.caption, design: .monospaced).weight(.bold))
+                    .foregroundStyle(.white)
+            }
+
+            ProgressView(value: Double(progress.percent), total: 100.0)
+                .tint(progress.errorMessage == nil ? WinPadTheme.accent : WinPadTheme.danger)
+
+            Text(progress.errorMessage ?? progress.message)
+                .font(.caption)
+                .foregroundStyle(progress.errorMessage == nil ? .white : WinPadTheme.danger)
+
+            Text("Auto-login user: alpine  ·  Password: alpine  ·  Desktop reboots automatically when finished.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .padding(14)
+        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
+    }
+
+    private func alpineLiveProgressBanner(_ progress: WinPadAlpineInstallProgress) -> some View {
+        HStack(spacing: 10) {
+            ProgressView()
+                .controlSize(.small)
+                .tint(.white)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Installing Alpine XFCE Desktop (\(progress.percent)%)")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white)
+                Text(progress.errorMessage ?? progress.message)
+                    .font(.caption2)
+                    .foregroundStyle(progress.errorMessage == nil ? .secondary : WinPadTheme.danger)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 4)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
     }
 
     private var liveDisplayStatusBanner: some View {
@@ -509,8 +568,11 @@ struct ConsoleWorkspaceView: View {
                         controllerRef?.tapKey(0x3C)
                     }
                     Divider()
-                    Button("Windows Key") {
+                    Button("Super / Start Key") {
                         controllerRef?.tapKey(0x15B)
+                    }
+                    Button("Ctrl + Alt + T (Linux Terminal)") {
+                        controllerRef?.sendChord([0x1D, 0x38, 0x14])
                     }
                     Button("Ctrl + Alt + Del") {
                         controllerRef?.sendChord([0x1D, 0x38, 0x153])
@@ -526,12 +588,12 @@ struct ConsoleWorkspaceView: View {
                         controllerRef?.sendString("OOBE\\BYPASSNRO\n")
                     }
                 } label: {
-                    Label("Win Keys", systemImage: "command")
+                    Label("Keys", systemImage: "command")
                         .font(.caption.weight(.semibold))
                 }
 
                 Menu {
-                    Button("Shut Down Windows (ACPI)") {
+                    Button("Shut Down VM (ACPI)") {
                         Task { await store.powerDown() }
                     }
                     Button("Reset VM") {

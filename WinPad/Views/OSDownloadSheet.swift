@@ -46,11 +46,40 @@ struct OSDownloadSheet: View {
                                     }
                                     .buttonStyle(.borderedProminent)
                                     .controlSize(.small)
+                                } else if iso.fileName.lowercased().contains("alpine") {
+                                    HStack(spacing: 6) {
+                                        Button("Auto-Desktop") {
+                                            let preferTCI = !jitManager.hasPairingFile && !jitManager.isJITCurrentlyActive
+                                            _ = try? store.createVMWithLocalISO(
+                                                osKind: .linuxAlpine,
+                                                name: "Alpine Desktop ARM64",
+                                                localISOFileName: iso.fileName,
+                                                preferSafeTCI: preferTCI,
+                                                autoInstallDesktop: true
+                                            )
+                                            dismiss()
+                                        }
+                                        .buttonStyle(.borderedProminent)
+                                        .controlSize(.small)
+
+                                        Button("Minimal") {
+                                            let preferTCI = !jitManager.hasPairingFile && !jitManager.isJITCurrentlyActive
+                                            _ = try? store.createVMWithLocalISO(
+                                                osKind: .linuxAlpine,
+                                                name: "Alpine Minimal ARM64",
+                                                localISOFileName: iso.fileName,
+                                                preferSafeTCI: preferTCI,
+                                                autoInstallDesktop: false
+                                            )
+                                            dismiss()
+                                        }
+                                        .buttonStyle(.bordered)
+                                        .controlSize(.small)
+                                    }
                                 } else {
                                     Button("Create VM") {
                                         let lower = iso.fileName.lowercased()
-                                        let kind: WinPadOSKind = lower.contains("alpine") ? .linuxAlpine
-                                            : lower.contains("ubuntu") ? .linuxUbuntu
+                                        let kind: WinPadOSKind = lower.contains("ubuntu") ? .linuxUbuntu
                                             : lower.contains("debian") ? .linuxDebian
                                             : .windows11
                                         let preferTCI = (kind != .windows11) && (!jitManager.hasPairingFile && !jitManager.isJITCurrentlyActive)
@@ -100,7 +129,7 @@ struct OSDownloadSheet: View {
             Section {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 8) {
-                        Label("Recommended Ready-to-Boot OS", systemImage: "sparkles")
+                        Label("Recommended · Auto-Desktop", systemImage: "desktopcomputer")
                             .font(.subheadline.weight(.bold))
                             .foregroundStyle(WinPadTheme.accent)
                         Spacer()
@@ -110,7 +139,7 @@ struct OSDownloadSheet: View {
                     }
                     Text(rec.title)
                         .font(.headline)
-                    Text("Downloads inside WinPad in seconds, verifies SHA-256, builds an A16-tuned VM automatically, and boots cleanly with both Built-In JIT and Safe TCI (No JIT).")
+                    Text("1. Downloads Alpine Virt ARM64 & checks SHA-256\n2. Auto-formats NVMe & installs XFCE4 + Firefox + SPICE tools\n3. Reboots straight into XFCE Desktop (user: alpine · auto-login)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
 
@@ -127,7 +156,7 @@ struct OSDownloadSheet: View {
                             }
                         }
                     } label: {
-                        Label("1-Click Download & Boot Now", systemImage: "arrow.down.circle.fill")
+                        Label("1-Click Download & Auto-Install Desktop", systemImage: "arrow.down.circle.fill")
                             .frame(maxWidth: .infinity)
                             .font(.subheadline.weight(.semibold))
                     }

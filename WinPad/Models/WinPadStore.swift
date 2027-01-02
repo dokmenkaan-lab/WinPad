@@ -3,6 +3,13 @@ import QEMUKit
 import QEMUKitInternal
 import CocoaSpiceNoUsb
 
+struct WinPadAlpineInstallProgress: Equatable {
+    let percent: Int
+    let message: String
+    let isCompleted: Bool
+    let errorMessage: String?
+}
+
 @MainActor
 final class WinPadStore: ObservableObject {
     @Published private(set) var vms: [WinPadVMConfig] = []
@@ -22,6 +29,9 @@ final class WinPadStore: ObservableObject {
     @Published var showWorkspace: Bool = false
     @Published private(set) var lastUnexpectedExitReport: String?
     @Published private(set) var runtimeAdjustmentNote: String?
+    @Published private(set) var alpineInstallProgress: WinPadAlpineInstallProgress?
+
+    private var serialLineBuffer: String = ""
 
     private weak var lastJITManager: WinPadJITManager?
     private var qemuVM: QEMUVirtualMachine?
@@ -48,6 +58,10 @@ final class WinPadStore: ObservableObject {
 
     func localISOURL(for fileName: String) -> URL {
         isosDirectory.appendingPathComponent(fileName)
+    }
+
+    func alpineSeedISOURL(for id: UUID) -> URL {
+        vmDirectory(for: id).appendingPathComponent(WinPadAlpineSeedBuilder.seedISOName)
     }
 
     var qemuOutputLogURL: URL {
@@ -179,11 +193,32 @@ final class WinPadStore: ObservableObject {
         try save(cfg)
     }
 
-    func attachLocalISO(fileName: String, to configID: UUID) throws {
+    func attachLocalISO(fileName: String, to configID: UUID, enableAlpineAutoDesktop: Bool? = nil) throws {
         guard var cfg = vms.first(where: { $0.id == configID }) else { return }
         cfg.localISOFileName = fileName
         cfg.isoFileName = fileName
         cfg.isoBookmarkData = nil
+        if let enableAlpineAutoDesktop, cfg.osKind == .linuxAlpine {
+            cfg.alpineAutoInstallDesktop = enableAlpineAutoDesktop
+            if enableAlpineAutoDesktop {
+                cfg.alpineInstallCompleted = false
+            }
+        }
+        try save(cfg)
+    }
+
+    func resetAlpineAutoInstall(for configID: UUID) throws {
+        guard var cfg = vms.first(where: { $0.id == configID }) else { return }
+        cfg.alpineAutoInstallDesktop = true
+        cfg.alpineInstallCompleted = false
+        if cfg.isoFileName == nil {
+            if let urls = try? FileManager.default.contentsOfDirectory(at: isosDirectory, includingPropertiesForKeys: nil),
+               let alpineISO = urls.first(where: { $0.lastPathComponent.lowercased().contains("alpine") && $0.pathExtension.lowercased() == "iso" }) {
+                cfg.localISOFileName = alpineISO.lastPathComponent
+                cfg.isoFileName = alpineISO.lastPathComponent
+            }
+        }
+        try resetUEFIVariables(for: cfg)
         try save(cfg)
     }
 
@@ -192,7 +227,8 @@ final class WinPadStore: ObservableObject {
         osKind: WinPadOSKind,
         name: String,
         localISOFileName: String,
-        preferSafeTCI: Bool
+        preferSafeTCI: Bool,
+        autoInstallDesktop: Bool = false
     ) throws -> WinPadVMConfig {
         let profile = WinPadDeviceProfile.current
         let cfg: WinPadVMConfig
@@ -208,6 +244,7 @@ final class WinPadStore: ObservableObject {
                 name: name,
                 localISOFileName: localISOFileName,
                 preferSafeTCI: preferSafeTCI,
+                autoInstallDesktop: autoInstallDesktop,
                 profile: profile
             )
         }
@@ -247,12 +284,14 @@ final class WinPadStore: ObservableObject {
         vmConsoleLogs.removeAll()
         qemuRawOutputLines.removeAll()
         serialConsoleText = ""
+        serialLineBuffer = ""
         bootStartedAt = Date()
         displayFrameCount = 0
         displayResolutionText = "Waiting for SPICE..."
         qmpExecutionStatus = "Preparing..."
         lastUnexpectedExitReport = nil
         runtimeAdjustmentNote = nil
+        alpineInstallProgress = nil
         startBootLog(for: config)
         vmState = .preparing("Checking memory & files...")
 
@@ -284,10 +323,39 @@ final class WinPadStore: ObservableObject {
             appendBootLog("Preparing UEFI NVRAM variables...")
             try ensureEFIVars(for: config)
 
-            let isoURL = try resolveISOURL(for: config)
+            var workingConfig = config
+            if workingConfig.isAlpineDesktopPendingInstall && workingConfig.localISOFileName == nil && workingConfig.isoBookmarkData == nil {
+                if let urls = try? FileManager.default.contentsOfDirectory(at: isosDirectory, includingPropertiesForKeys: nil),
+                   let alpineISO = urls.first(where: { $0.lastPathComponent.lowercased().contains("alpine") && $0.pathExtension.lowercased() == "iso" }) {
+                    workingConfig.localISOFileName = alpineISO.lastPathComponent
+                    workingConfig.isoFileName = alpineISO.lastPathComponent
+                    try? save(workingConfig)
+                }
+            }
+
+            let isoURL: URL? = workingConfig.isAlpineDesktopReady ? nil : try resolveISOURL(for: workingConfig)
+            if workingConfig.isAlpineDesktopPendingInstall && isoURL == nil {
+                throw NSError(domain: "com.winpad.app.vm", code: 13, userInfo: [
+                    NSLocalizedDescriptionKey: "Alpine Auto-Desktop requires an attached Alpine Virt ISO. Tap Get OS to download it in 1 click."
+                ])
+            }
             let sharedURL = try resolveBookmark(config.sharedFolderBookmarkData, verifyExists: false)
             if let isoURL {
                 appendBootLog("ISO attached: \(isoURL.lastPathComponent)")
+            }
+
+            var seedISOURL: URL? = nil
+            if config.isAlpineDesktopPendingInstall {
+                let targetSeed = alpineSeedISOURL(for: config.id)
+                try WinPadAlpineSeedBuilder.writeDesktopInstallerSeedISO(to: targetSeed)
+                seedISOURL = targetSeed
+                alpineInstallProgress = WinPadAlpineInstallProgress(
+                    percent: 2,
+                    message: "Booting Alpine live installer...",
+                    isCompleted: false,
+                    errorMessage: nil
+                )
+                appendBootLog("Generated Alpine Auto-Desktop seed ISO: \(targetSeed.lastPathComponent)")
             }
 
             if useTCI {
@@ -337,7 +405,8 @@ final class WinPadStore: ObservableObject {
                 qemuResourceDir: qemuResourceDir,
                 spiceSocketName: spiceSocket.lastPathComponent,
                 swtpmSocketName: swtpmSocket.lastPathComponent,
-                isoURL: isoURL
+                isoURL: isoURL,
+                seedISOURL: seedISOURL
             )
             appendBootLog("QEMU argv count=\(argv.count): \(argv.joined(separator: " "))")
 
@@ -389,7 +458,7 @@ final class WinPadStore: ObservableObject {
             updated.lastBootedAt = Date()
             try? save(updated)
 
-            appendBootLog("Windows 11 VM is running.")
+            appendBootLog("\(config.name) VM is running.")
             vmState = .running
             showWorkspace = true
             Task { @MainActor [weak self] in
@@ -452,6 +521,63 @@ final class WinPadStore: ObservableObject {
         serialConsoleText.append(cleaned)
         if serialConsoleText.count > 32_000 {
             serialConsoleText.removeFirst(serialConsoleText.count - 32_000)
+        }
+        parseAlpineSerialTelemetry(cleaned)
+    }
+
+    private func parseAlpineSerialTelemetry(_ chunk: String) {
+        serialLineBuffer.append(chunk.replacingOccurrences(of: "\r", with: ""))
+        while let newlineIdx = serialLineBuffer.firstIndex(of: "\n") {
+            let line = String(serialLineBuffer[..<newlineIdx]).trimmingCharacters(in: .whitespacesAndNewlines)
+            serialLineBuffer.removeSubrange(...newlineIdx)
+            guard line.hasPrefix("[WINPAD_ALPINE] ") else { continue }
+            let payload = String(line.dropFirst("[WINPAD_ALPINE] ".count))
+            if payload.hasPrefix("PROGRESS ") {
+                let rest = String(payload.dropFirst("PROGRESS ".count))
+                let parts = rest.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
+                if parts.count == 2, let pct = Int(parts[0]) {
+                    let msg = String(parts[1])
+                    alpineInstallProgress = WinPadAlpineInstallProgress(
+                        percent: min(max(pct, 0), 100),
+                        message: msg,
+                        isCompleted: false,
+                        errorMessage: nil
+                    )
+                    appendBootLog("Alpine Auto-Desktop (\(pct)%): \(msg)")
+                }
+            } else if payload.hasPrefix("ERROR ") {
+                let errMsg = String(payload.dropFirst("ERROR ".count))
+                alpineInstallProgress = WinPadAlpineInstallProgress(
+                    percent: alpineInstallProgress?.percent ?? 0,
+                    message: "Installation stopped",
+                    isCompleted: false,
+                    errorMessage: errMsg
+                )
+                appendBootLog("Alpine Auto-Desktop Error: \(errMsg)")
+            } else if payload == "READY_FOR_DESKTOP" {
+                alpineInstallProgress = WinPadAlpineInstallProgress(
+                    percent: 100,
+                    message: "XFCE Desktop ready — rebooting from NVMe...",
+                    isCompleted: true,
+                    errorMessage: nil
+                )
+                appendBootLog("Alpine Auto-Desktop ready! Switching VM boot directly to NVMe disk.")
+                if var cfg = activeConfig {
+                    cfg.alpineInstallCompleted = true
+                    cfg.localISOFileName = nil
+                    cfg.isoFileName = nil
+                    cfg.isoBookmarkData = nil
+                    try? save(cfg)
+                }
+                Task { @MainActor [weak self] in
+                    guard let self, let monitor = await self.qemuVM?.monitor else { return }
+                    try? monitor.ejectDrive("drive_seed", force: true)
+                    try? monitor.ejectDrive("drive_iso", force: true)
+                }
+            }
+        }
+        if serialLineBuffer.count > 4096 {
+            serialLineBuffer.removeFirst(serialLineBuffer.count - 4096)
         }
     }
 
@@ -584,6 +710,8 @@ final class WinPadStore: ObservableObject {
         displayFrameCount = 0
         displayResolutionText = "Idle"
         qmpExecutionStatus = "Stopped"
+        alpineInstallProgress = nil
+        serialLineBuffer = ""
         for sock in activeSocketURLs {
             try? FileManager.default.removeItem(at: sock)
         }
@@ -782,12 +910,17 @@ final class WinPadStore: ObservableObject {
         qemuResourceDir: URL,
         spiceSocketName: String,
         swtpmSocketName: String,
-        isoURL: URL?
+        isoURL: URL?,
+        seedISOURL: URL?
     ) -> [String] {
         let secureCode = qemuResourceDir.appendingPathComponent("edk2-aarch64-secure-code.fd")
         let stdCode = qemuResourceDir.appendingPathComponent("edk2-aarch64-code.fd")
         let uefiCode = (config.secureBootEnabled && FileManager.default.fileExists(atPath: secureCode.path))
             ? secureCode : stdCode
+
+        let preferNVMeFirst = (config.osKind == .linuxAlpine && config.alpineAutoInstallDesktop)
+        let nvmeBootIndex = preferNVMeFirst ? 0 : 1
+        let isoBootIndex = preferNVMeFirst ? 1 : 0
 
         var args: [String] = [
             "-L", qemuResourceDir.path,
@@ -813,7 +946,7 @@ final class WinPadStore: ObservableObject {
             "-device", "usb-kbd,bus=usb-bus.0",
             "-device", "virtio-net-pci,netdev=net0",
             "-netdev", "user,id=net0",
-            "-device", "nvme,drive=drive_sys,serial=WINPAD01,bootindex=1",
+            "-device", "nvme,drive=drive_sys,serial=WINPAD01,bootindex=\(nvmeBootIndex)",
             "-drive", "if=none,media=disk,id=drive_sys,file.filename=\(diskURL(for: config.id).path),file.locking=off",
             "-device", "virtio-serial",
             "-device", "virtserialport,chardev=org.qemu.guest_agent,name=org.qemu.guest_agent.0",
@@ -840,8 +973,15 @@ final class WinPadStore: ObservableObject {
 
         if let isoURL {
             args += [
-                "-device", "usb-storage,drive=drive_iso,removable=true,bootindex=0,bus=usb-bus.0",
+                "-device", "usb-storage,drive=drive_iso,removable=true,bootindex=\(isoBootIndex),bus=usb-bus.0",
                 "-drive", "if=none,media=cdrom,id=drive_iso,file.filename=\(isoURL.path),file.locking=off,readonly=on"
+            ]
+        }
+
+        if let seedISOURL {
+            args += [
+                "-device", "usb-storage,drive=drive_seed,removable=true,bus=usb-bus.0",
+                "-drive", "if=none,media=cdrom,id=drive_seed,file.filename=\(seedISOURL.path),file.locking=off,readonly=on"
             ]
         }
 

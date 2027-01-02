@@ -10,6 +10,7 @@ struct WinPadDownloadableOS: Identifiable, Hashable {
     let badge: String
     let approxSizeText: String
     let defaultFileName: String
+    let autoInstallDesktop: Bool
     let isRecommendedOneClick: Bool
     let usesInteractiveWebDownload: Bool
 }
@@ -52,14 +53,27 @@ final class WinPadOSDownloader: NSObject, ObservableObject {
 
     static let catalog: [WinPadDownloadableOS] = [
         WinPadDownloadableOS(
-            id: "alpine-virt-arm64",
+            id: "alpine-desktop-arm64",
             osKind: .linuxAlpine,
-            title: "Alpine Linux ARM64 (Virt)",
-            subtitle: "Fastest recommended boot on A16 iPad — works with Built-In JIT and Safe TCI (No JIT), full network & UEFI.",
-            badge: "Recommended · 1-Click",
+            title: "Alpine Linux Desktop (Auto-XFCE)",
+            subtitle: "1-click automatic desktop install: partitions NVMe UEFI, installs XFCE4 + Firefox + Terminal + SPICE clipboard/resize, and boots straight into the GUI desktop.",
+            badge: "Recommended · Auto Desktop",
+            approxSizeText: "~107 MB ISO",
+            defaultFileName: "alpine-virt-3.25.1-aarch64.iso",
+            autoInstallDesktop: true,
+            isRecommendedOneClick: true,
+            usesInteractiveWebDownload: false
+        ),
+        WinPadDownloadableOS(
+            id: "alpine-virt-minimal-arm64",
+            osKind: .linuxAlpine,
+            title: "Alpine Linux Minimal (Console)",
+            subtitle: "Clean official Alpine Virt ARM64 console ISO for custom manual setups or lightweight terminal workflows.",
+            badge: "CLI · Custom",
             approxSizeText: "~107 MB",
             defaultFileName: "alpine-virt-3.25.1-aarch64.iso",
-            isRecommendedOneClick: true,
+            autoInstallDesktop: false,
+            isRecommendedOneClick: false,
             usesInteractiveWebDownload: false
         ),
         WinPadDownloadableOS(
@@ -70,6 +84,7 @@ final class WinPadOSDownloader: NSObject, ObservableObject {
             badge: "Desktop GUI",
             approxSizeText: "~3.4 GB",
             defaultFileName: "ubuntu-24.04.5-desktop-arm64.iso",
+            autoInstallDesktop: false,
             isRecommendedOneClick: false,
             usesInteractiveWebDownload: false
         ),
@@ -81,6 +96,7 @@ final class WinPadOSDownloader: NSObject, ObservableObject {
             badge: "Lightweight",
             approxSizeText: "~703 MB",
             defaultFileName: "debian-13.8.0-arm64-netinst.iso",
+            autoInstallDesktop: false,
             isRecommendedOneClick: false,
             usesInteractiveWebDownload: false
         ),
@@ -92,6 +108,7 @@ final class WinPadOSDownloader: NSObject, ObservableObject {
             badge: "Server",
             approxSizeText: "~2.5 GB",
             defaultFileName: "ubuntu-24.04.5-live-server-arm64.iso",
+            autoInstallDesktop: false,
             isRecommendedOneClick: false,
             usesInteractiveWebDownload: false
         ),
@@ -103,6 +120,7 @@ final class WinPadOSDownloader: NSObject, ObservableObject {
             badge: "Microsoft Official",
             approxSizeText: "~5.5 GB",
             defaultFileName: "Win11_ARM64.iso",
+            autoInstallDesktop: false,
             isRecommendedOneClick: false,
             usesInteractiveWebDownload: true
         )
@@ -296,7 +314,11 @@ final class WinPadOSDownloader: NSObject, ObservableObject {
         jitManager: WinPadJITManager
     ) throws -> WinPadVMConfig {
         if let attachToVMID {
-            try store.attachLocalISO(fileName: fileName, to: attachToVMID)
+            try store.attachLocalISO(
+                fileName: fileName,
+                to: attachToVMID,
+                enableAlpineAutoDesktop: item.osKind == .linuxAlpine ? item.autoInstallDesktop : nil
+            )
             phase = .ready(fileName: fileName, vmID: attachToVMID)
             return store.vms.first(where: { $0.id == attachToVMID }) ?? WinPadVMConfig.defaultWindows11()
         }
@@ -306,7 +328,8 @@ final class WinPadOSDownloader: NSObject, ObservableObject {
             osKind: item.osKind,
             name: item.title,
             localISOFileName: fileName,
-            preferSafeTCI: useSafeTCI
+            preferSafeTCI: useSafeTCI,
+            autoInstallDesktop: item.autoInstallDesktop
         )
         phase = .ready(fileName: fileName, vmID: vm.id)
         return vm
@@ -322,7 +345,7 @@ final class WinPadOSDownloader: NSObject, ObservableObject {
 
     private func resolveDownloadURLAndHash(for item: WinPadDownloadableOS) async throws -> ResolvedMirror {
         switch item.id {
-        case "alpine-virt-arm64":
+        case "alpine-desktop-arm64", "alpine-virt-minimal-arm64":
             return try await resolveAlpineVirt()
         case "ubuntu-desktop-arm64":
             return try await resolveUbuntu(suffix: "-desktop-arm64.iso")

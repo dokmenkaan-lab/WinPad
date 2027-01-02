@@ -55,6 +55,8 @@ struct WinPadVMConfig: Codable, Identifiable, Equatable {
     var displayAdapter: WinPadDisplayAdapter
     var useSafeTCIEngine: Bool
     var osKind: WinPadOSKind
+    var alpineAutoInstallDesktop: Bool
+    var alpineInstallCompleted: Bool
     var localISOFileName: String?
     var isoFileName: String?
     var isoBookmarkData: Data?
@@ -63,6 +65,14 @@ struct WinPadVMConfig: Codable, Identifiable, Equatable {
     var bootFromISOFirsTime: Bool
     var createdAt: Date
     var lastBootedAt: Date?
+
+    var isAlpineDesktopPendingInstall: Bool {
+        osKind == .linuxAlpine && alpineAutoInstallDesktop && !alpineInstallCompleted
+    }
+
+    var isAlpineDesktopReady: Bool {
+        osKind == .linuxAlpine && alpineAutoInstallDesktop && alpineInstallCompleted
+    }
 
     init(
         id: UUID,
@@ -77,6 +87,8 @@ struct WinPadVMConfig: Codable, Identifiable, Equatable {
         displayAdapter: WinPadDisplayAdapter = .virtioRamfb,
         useSafeTCIEngine: Bool = false,
         osKind: WinPadOSKind = .windows11,
+        alpineAutoInstallDesktop: Bool = false,
+        alpineInstallCompleted: Bool = false,
         localISOFileName: String? = nil,
         isoFileName: String?,
         isoBookmarkData: Data?,
@@ -98,6 +110,8 @@ struct WinPadVMConfig: Codable, Identifiable, Equatable {
         self.displayAdapter = displayAdapter
         self.useSafeTCIEngine = useSafeTCIEngine
         self.osKind = osKind
+        self.alpineAutoInstallDesktop = alpineAutoInstallDesktop
+        self.alpineInstallCompleted = alpineInstallCompleted
         self.localISOFileName = localISOFileName
         self.isoFileName = isoFileName
         self.isoBookmarkData = isoBookmarkData
@@ -122,6 +136,8 @@ struct WinPadVMConfig: Codable, Identifiable, Equatable {
         displayAdapter = try container.decodeIfPresent(WinPadDisplayAdapter.self, forKey: .displayAdapter) ?? .virtioRamfb
         useSafeTCIEngine = try container.decodeIfPresent(Bool.self, forKey: .useSafeTCIEngine) ?? false
         osKind = try container.decodeIfPresent(WinPadOSKind.self, forKey: .osKind) ?? .windows11
+        alpineAutoInstallDesktop = try container.decodeIfPresent(Bool.self, forKey: .alpineAutoInstallDesktop) ?? false
+        alpineInstallCompleted = try container.decodeIfPresent(Bool.self, forKey: .alpineInstallCompleted) ?? false
         localISOFileName = try container.decodeIfPresent(String.self, forKey: .localISOFileName)
         isoFileName = try container.decodeIfPresent(String.self, forKey: .isoFileName)
         isoBookmarkData = try container.decodeIfPresent(Data.self, forKey: .isoBookmarkData)
@@ -165,13 +181,22 @@ struct WinPadVMConfig: Codable, Identifiable, Equatable {
         name: String,
         localISOFileName: String?,
         preferSafeTCI: Bool,
+        autoInstallDesktop: Bool = false,
         profile: WinPadDeviceProfile = .current
     ) -> WinPadVMConfig {
         let isLightweight = (osKind == .linuxAlpine)
-        let ram = isLightweight
-            ? min(profile.recommendedRAMMB, 1024)
-            : min(profile.recommendedRAMMB, profile.hasIncreasedMemoryLimit ? 3072 : 1536)
-        let disk = isLightweight ? 16 : 32
+        let ram: Int
+        let disk: Int
+        if isLightweight && autoInstallDesktop {
+            ram = min(profile.recommendedRAMMB, profile.hasIncreasedMemoryLimit ? 2048 : 1536)
+            disk = 24
+        } else if isLightweight {
+            ram = min(profile.recommendedRAMMB, 1024)
+            disk = 16
+        } else {
+            ram = min(profile.recommendedRAMMB, profile.hasIncreasedMemoryLimit ? 3072 : 1536)
+            disk = 32
+        }
         return WinPadVMConfig(
             id: UUID(),
             name: name,
@@ -185,6 +210,8 @@ struct WinPadVMConfig: Codable, Identifiable, Equatable {
             displayAdapter: .virtioRamfb,
             useSafeTCIEngine: preferSafeTCI,
             osKind: osKind,
+            alpineAutoInstallDesktop: osKind == .linuxAlpine ? autoInstallDesktop : false,
+            alpineInstallCompleted: false,
             localISOFileName: localISOFileName,
             isoFileName: localISOFileName,
             isoBookmarkData: nil,
